@@ -16,7 +16,8 @@ import { noteSchema, tagSchema } from "@/utils/validation";
 import { extractInlineTags, mergeInlineTags } from "@/utils/inlineTags";
 import type { JournalEntryData } from "@/components/journal/JournalEntry";
 import { sameStringArrays, useEditorDraft } from "@/hooks/useEditorDraft";
-import type { EditorDraftContent } from "@/services/editorDraftStore";
+import type { EditorDraft, EditorDraftContent } from "@/services/editorDraftStore";
+import { dismissOpenLayer } from "@/utils/dismissOpenLayer";
 import { DiscardChangesDialog } from "@/components/editor/DiscardChangesDialog";
 import { FloatingSaveButton } from "@/components/editor/FloatingSaveButton";
 import { useFloatingSave } from "@/hooks/useFloatingSave";
@@ -50,11 +51,11 @@ interface NoteCardProps {
   isEditing?: boolean;
   /** Reports when this card's editor opens or closes. */
   onEditingChange?: (isEditing: boolean) => void;
-  /** Unsaved content from an earlier session: opens the editor with it. */
-  restoreDraft?: EditorDraftContent | null;
+  /** Opens the editor (to bring back unsaved content kept from an earlier session). */
+  openEditor?: boolean;
 }
 
-export const NoteCard = ({ note, allTags = [], onSave, onDelete, onCancel, isEditing = false, onEditingChange, restoreDraft = null }: NoteCardProps) => {
+export const NoteCard = ({ note, allTags = [], onSave, onDelete, onCancel, isEditing = false, onEditingChange, openEditor = false }: NoteCardProps) => {
   const [isEditMode, setIsEditMode] = useState(isEditing);
   const [title, setTitle] = useState(note?.title || "");
   const [body, setBody] = useState(note?.body || "");
@@ -67,21 +68,37 @@ export const NoteCard = ({ note, allTags = [], onSave, onDelete, onCancel, isEdi
   const { t, i18n } = useTranslation();
 
   const draftContent = useMemo<EditorDraftContent>(() => ({ title, body, tags }), [title, body, tags]);
+  // What the editor shows when it opens: the note as it was then, and its
+  // version. An untouched editor follows newer versions (e.g. from sync); once
+  // edited it keeps this version, so a newer one is never saved over.
+  const [base, setBase] = useState(() => ({ note, version: note ? note.updatedAt.getTime() : null as number | null }));
   // A new note counts once it holds text, so an untouched one is never stored.
-  const isDirty = note
-    ? title !== (note.title || "") || body !== (note.body || "") || !sameStringArrays(tags, note.tags || [])
+  const isDirty = base.note
+    ? title !== (base.note.title || "") || body !== (base.note.body || "") || !sameStringArrays(tags, base.note.tags || [])
     : title.trim() !== "" || body.trim() !== "";
 
   const editorRef = useRef<HTMLDivElement>(null);
   const saveBarRef = useRef<HTMLDivElement>(null);
   const showFloatingSave = useFloatingSave(editorRef, saveBarRef, isEditMode);
 
+  // Unsaved content kept from an earlier session or a failed save comes back
+  // when the editor opens, with the version it was written against.
+  const restore = (kept: EditorDraft) => {
+    setTitle(kept.content.title ?? "");
+    setBody(kept.content.body ?? "");
+    setTags(kept.content.tags ?? []);
+    setBase(prev => ({ ...prev, version: kept.baseVersion }));
+    toast({ title: t('editor.draftRestored'), description: t('editor.draftRestoredDesc') });
+  };
+
   const draft = useEditorDraft({
     kind: 'note',
     entryId: note?.id ?? null,
+    baseVersion: base.version,
     active: isEditMode,
     dirty: isDirty,
     content: draftContent,
+    onRestore: restore,
   });
 
   const setEditMode = (editing: boolean) => {
@@ -102,6 +119,9 @@ export const NoteCard = ({ note, allTags = [], onSave, onDelete, onCancel, isEdi
   const leaveRef = useRef<() => void>(() => {});
   leaveRef.current = () => {
     if (!isEditMode) return;
+    // A dialog open over the editor (e.g. "Discard changes?") closes first;
+    // the editor stays as it is.
+    if (dismissOpenLayer()) return;
     if (isDirty) handleSave();
     else closeEditor();
   };
@@ -112,25 +132,21 @@ export const NoteCard = ({ note, allTags = [], onSave, onDelete, onCancel, isEdi
   }, []);
 
   // Sync state when the note prop updates (e.g. after cloud sync), but never
-  // while the user is editing.
+  // over the user's edits.
   useEffect(() => {
-    if (!isEditMode && note) {
+    if (note && (!isEditMode || !isDirty)) {
+      setBase({ note, version: note.updatedAt.getTime() });
       setTitle(note.title || "");
       setBody(note.body || "");
       setTags(note.tags || []);
     }
-  }, [note?.id, note?.body, note?.updatedAt, isEditMode]);
+  }, [note, isDirty, isEditMode]);
 
-  // Open with unsaved content kept from an earlier session. Declared after the
-  // sync above so the draft wins when both run at once.
+  // Opened from outside, to bring back unsaved content.
   useEffect(() => {
-    if (!restoreDraft) return;
-    setTitle(restoreDraft.title ?? "");
-    setBody(restoreDraft.body ?? "");
-    setTags(restoreDraft.tags ?? []);
-    if (!isEditMode) setEditMode(true);
+    if (openEditor && !isEditMode) setEditMode(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [restoreDraft]);
+  }, [openEditor]);
 
   const autocompleteTags = Array.from(new Set([...allTags, ...tags]));
 
@@ -205,13 +221,21 @@ export const NoteCard = ({ note, allTags = [], onSave, onDelete, onCancel, isEdi
       });
       return;
     }
+    // Changed elsewhere since this edit began: the edit is saved as a separate
+    // note, so neither version is lost.
+    const savesAsCopy = !!note && base.version !== null && note.updatedAt.getTime() !== base.version;
     const saveResult = onSave({
-      ...(note?.id && { id: note.id }),
+      ...(note?.id && !savesAsCopy && { id: note.id }),
       title,
       body,
       tags: finalTags,
     });
     draft.settleSave(saveResult, { title, body, tags: finalTags });
+    if (savesAsCopy) {
+      void Promise.resolve(saveResult).then((ok) => {
+        if (ok !== false) toast({ title: t('editor.savedAsCopy'), description: t('editor.savedAsCopyDesc') });
+      });
+    }
     setTags(finalTags);
     setEditMode(false);
   };

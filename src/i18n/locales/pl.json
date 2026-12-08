@@ -101,7 +101,9 @@
     "discard": "Odrzuć",
     "keepEditing": "Edytuj dalej",
     "draftRestored": "Przywrócono niezapisane zmiany",
-    "draftRestoredDesc": "Twój tekst znów jest w edytorze. Nie został jeszcze zapisany."
+    "draftRestoredDesc": "Twój tekst znów jest w edytorze. Nie został jeszcze zapisany.",
+    "savedAsCopy": "Zapisano jako kopię",
+    "savedAsCopyDesc": "Podczas edycji oryginał zmieniono gdzie indziej. Masz teraz obie wersje."
   },
   "import": {
     "invalidFormat": "Nieprawidłowy format pliku importu",

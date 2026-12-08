@@ -92,7 +92,9 @@
     "discard": "捨棄",
     "keepEditing": "繼續編輯",
     "draftRestored": "已找回尚未儲存的內容",
-    "draftRestoredDesc": "您寫到一半的文字已回到編輯器中，但尚未儲存。"
+    "draftRestoredDesc": "您寫到一半的文字已回到編輯器中，但尚未儲存。",
+    "savedAsCopy": "已另存成副本",
+    "savedAsCopyDesc": "您編輯期間，原本的內容已在其他地方修改過。兩個版本都已保留。"
   },
   "import": {
     "invalidFormat": "匯入檔案格式無效",

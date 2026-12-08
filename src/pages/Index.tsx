@@ -1065,12 +1065,15 @@ const Index = () => {
   // Load cached entry snapshot IMMEDIATELY on mount (before auth/encryption resolve).
   // This gives instant perceived load time on returning visits.
   const snapshotLoadedRef = useRef(false);
+  // The snapshot shown, until real entries replace it.
+  const snapshotEntriesRef = useRef<JournalEntryData[] | null>(null);
   useEffect(() => {
     if (snapshotLoadedRef.current) return;
     snapshotLoadedRef.current = true;
 
     storageServiceV2.loadEntrySnapshot().then((snapshot) => {
       if (snapshot.length > 0) {
+        snapshotEntriesRef.current = snapshot;
         // Only set if we haven't already loaded real entries
         setEntries(prev => prev.length > 0 ? prev : snapshot);
         if (import.meta.env.DEV) console.log(`⚡ Instant snapshot: ${snapshot.length} entries displayed`);
@@ -3003,6 +3006,10 @@ const Index = () => {
     }
   };
 
+  // Unsaved writing is reopened only into the signed-in user's full entries:
+  // the startup snapshot has no text and may belong to someone who signed out.
+  const draftsReady = !!user && !isAuthLoading && encryptionReady && entries !== snapshotEntriesRef.current;
+
   // Show loading spinner only if auth is still resolving AND we have no cached entries to show.
   // When a snapshot is available, we skip the spinner and render the journal UI immediately.
   if (isAuthLoading && entries.length === 0) {
@@ -3308,6 +3315,7 @@ const Index = () => {
               onSaveNote={handleSaveNote}
               onDeleteNote={handleDeleteEntry}
               onEditingChange={setIsEditing}
+              draftsReady={draftsReady}
             />
           )}
 
@@ -3372,6 +3380,7 @@ const Index = () => {
               onSaveReflection={handleSaveReflection}
               onSaveDreamThoughts={handleSaveDreamThoughts}
               isPro={isPro}
+              draftsReady={draftsReady}
             />
           </div>
         )}

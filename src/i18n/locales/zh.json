@@ -92,7 +92,9 @@
     "discard": "放弃",
     "keepEditing": "继续编辑",
     "draftRestored": "已恢复未保存的内容",
-    "draftRestoredDesc": "您之前正在写的内容已回到编辑器中，尚未保存。"
+    "draftRestoredDesc": "您之前正在写的内容已回到编辑器中，尚未保存。",
+    "savedAsCopy": "已另存为副本",
+    "savedAsCopyDesc": "您编辑期间，原内容已在别处更改。两个版本都已保留。"
   },
   "import": {
     "invalidFormat": "导入文件格式无效",

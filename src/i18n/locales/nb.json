@@ -95,7 +95,9 @@
     "discard": "Forkast",
     "keepEditing": "Fortsett å redigere",
     "draftRestored": "Ulagrede endringer gjenopprettet",
-    "draftRestoredDesc": "Det du skrev, er tilbake i redigeringsfeltet, men det er ikke lagret ennå."
+    "draftRestoredDesc": "Det du skrev, er tilbake i redigeringsfeltet, men det er ikke lagret ennå.",
+    "savedAsCopy": "Lagret som kopi",
+    "savedAsCopyDesc": "Originalen ble endret et annet sted mens du redigerte. Nå har du begge versjonene."
   },
   "import": {
     "invalidFormat": "Ugyldig importfilformat",

@@ -95,7 +95,9 @@
     "discard": "Släng",
     "keepEditing": "Fortsätt skriva",
     "draftRestored": "Osparade ändringar återskapade",
-    "draftRestoredDesc": "Det du höll på att skriva finns i redigeraren igen. Det har inte sparats ännu."
+    "draftRestoredDesc": "Det du höll på att skriva finns i redigeraren igen. Det har inte sparats ännu.",
+    "savedAsCopy": "Sparat som en kopia",
+    "savedAsCopyDesc": "Originalet ändrades på annat håll medan du skrev. Båda versionerna finns kvar."
   },
   "import": {
     "invalidFormat": "Ogiltigt importfilformat",

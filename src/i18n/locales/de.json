@@ -95,7 +95,9 @@
     "discard": "Verwerfen",
     "keepEditing": "Weiter bearbeiten",
     "draftRestored": "Ihr Text wurde wiederhergestellt",
-    "draftRestoredDesc": "Er steht wieder im Editor, ist aber noch nicht gespeichert."
+    "draftRestoredDesc": "Er steht wieder im Editor, ist aber noch nicht gespeichert.",
+    "savedAsCopy": "Als Kopie gespeichert",
+    "savedAsCopyDesc": "Das Original wurde inzwischen woanders geändert. Beide Versionen bleiben erhalten."
   },
   "import": {
     "invalidFormat": "Ungültiges Importdateiformat",

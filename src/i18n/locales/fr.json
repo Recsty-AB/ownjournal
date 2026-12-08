@@ -98,7 +98,9 @@
     "discard": "Abandonner",
     "keepEditing": "Continuer à écrire",
     "draftRestored": "Votre texte a été récupéré",
-    "draftRestoredDesc": "Vous le retrouvez dans l'éditeur, mais il n'est pas encore enregistré."
+    "draftRestoredDesc": "Vous le retrouvez dans l'éditeur, mais il n'est pas encore enregistré.",
+    "savedAsCopy": "Enregistré comme copie",
+    "savedAsCopyDesc": "L'original a été modifié ailleurs pendant que vous écriviez. Les deux versions sont conservées."
   },
   "import": {
     "invalidFormat": "Format de fichier d'importation invalide",

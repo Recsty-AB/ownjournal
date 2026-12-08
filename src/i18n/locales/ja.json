@@ -92,7 +92,9 @@
     "discard": "破棄",
     "keepEditing": "編集を続ける",
     "draftRestored": "書きかけの内容を復元しました",
-    "draftRestoredDesc": "エディターに戻してあります。まだ保存されていません。"
+    "draftRestoredDesc": "エディターに戻してあります。まだ保存されていません。",
+    "savedAsCopy": "コピーとして保存しました",
+    "savedAsCopyDesc": "編集中に元の内容が別のデバイスなどで変更されていました。どちらのバージョンも残っています。"
   },
   "import": {
     "invalidFormat": "無効なファイル形式",

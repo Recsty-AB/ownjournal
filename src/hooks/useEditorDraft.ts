@@ -3,6 +3,7 @@ import { storageServiceV2 } from "@/services/storageServiceV2";
 import { isE2EEnabled } from "@/utils/encryptionModeStorage";
 import {
   deleteEditorDraft,
+  loadEditorDraft,
   loadEditorDrafts,
   saveEditorDraft,
   type DraftKind,
@@ -19,31 +20,41 @@ interface UseEditorDraftOptions {
   kind: DraftKind;
   /** The entry being edited, or null for a new one. */
   entryId: string | null;
+  /** The entry's updatedAt (ms) that the edit started from; null for a new entry. */
+  baseVersion: number | null;
   /** The editor is open. */
   active: boolean;
-  /** The content differs from what is saved (for a new entry: holds something). */
+  /** The content differs from what the editor opened with (for a new entry: holds something). */
   dirty: boolean;
   content: EditorDraftContent;
+  /** A draft stored for this editor was found when it opened (and nothing was typed yet). */
+  onRestore: (draft: EditorDraft) => void;
   /** No drafts at all (demo). */
   disabled?: boolean;
 }
 
-const storeDraft = (kind: DraftKind, entryId: string | null, content: EditorDraftContent) =>
-  saveEditorDraft(kind, entryId, content, storageServiceV2.getMasterKey(), isE2EEnabled());
+const storeDraft = (kind: DraftKind, entryId: string | null, baseVersion: number | null, content: EditorDraftContent) =>
+  saveEditorDraft(kind, entryId, baseVersion, content, storageServiceV2.getMasterKey(), isE2EEnabled());
 
 /**
  * Keeps an editor's unsaved content as a local draft while the user types
  * (debounced), and writes it at once when the app is hidden, the page is
- * closed or the editor unmounts. The draft goes once the edit is saved or
- * discarded.
+ * closed or the editor unmounts. When the editor opens, a draft stored for it
+ * (app closed mid-edit, a save that failed) is handed to `onRestore`. The
+ * draft goes once the edit is saved or discarded. A draft the editor did not
+ * load or write is never deleted or overwritten by it.
  */
-export function useEditorDraft({ kind, entryId, active, dirty, content, disabled = false }: UseEditorDraftOptions) {
-  const latest = useRef({ kind, entryId, content, dirty, enabled: active && !disabled });
-  latest.current = { kind, entryId, content, dirty, enabled: active && !disabled };
+export function useEditorDraft({ kind, entryId, baseVersion, active, dirty, content, onRestore, disabled = false }: UseEditorDraftOptions) {
+  const enabled = active && !disabled;
+  const latest = useRef({ kind, entryId, baseVersion, content, dirty, enabled });
+  latest.current = { kind, entryId, baseVersion, content, dirty, enabled };
+  const onRestoreRef = useRef(onRestore);
+  onRestoreRef.current = onRestore;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // Whether this editor may have a draft stored, so an edit undone back to the
-  // saved text removes it.
-  const stored = useRef(false);
+  // The stored draft for this editor has been looked up since it opened.
+  const checked = useRef(false);
+  // The stored draft is this editor's own (loaded into it or written by it).
+  const owned = useRef(false);
 
   const cancelPending = useCallback(() => {
     if (timer.current !== null) {
@@ -54,22 +65,46 @@ export function useEditorDraft({ kind, entryId, active, dirty, content, disabled
 
   const flush = useCallback(() => {
     cancelPending();
-    const { kind, entryId, content, dirty, enabled } = latest.current;
-    if (!enabled) return;
+    const { kind, entryId, baseVersion, content, dirty, enabled } = latest.current;
+    if (!enabled || !checked.current) return;
     if (dirty) {
-      stored.current = true;
-      void storeDraft(kind, entryId, content);
-    } else if (stored.current) {
-      stored.current = false;
+      owned.current = true;
+      void storeDraft(kind, entryId, baseVersion, content);
+    } else if (owned.current) {
+      owned.current = false;
       void deleteEditorDraft(kind, entryId);
     }
   }, [cancelPending]);
 
-  useEffect(() => {
-    if (!active || disabled) return;
+  const schedule = useCallback(() => {
     cancelPending();
     timer.current = setTimeout(flush, DRAFT_SAVE_DELAY_MS);
-  }, [active, disabled, dirty, content, flush, cancelPending]);
+  }, [cancelPending, flush]);
+
+  // On opening, look for a draft kept for this editor before writing anything.
+  useEffect(() => {
+    if (!enabled) return;
+    checked.current = false;
+    owned.current = false;
+    let cancelled = false;
+    void loadEditorDraft(kind, entryId, storageServiceV2.getMasterKey(), isE2EEnabled()).then((draft) => {
+      if (cancelled) return;
+      checked.current = true;
+      if (draft && draft !== 'locked') {
+        owned.current = true;
+        if (!latest.current.dirty) onRestoreRef.current(draft);
+      }
+      if (latest.current.dirty) schedule();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled, kind, entryId, schedule]);
+
+  useEffect(() => {
+    if (!enabled) return;
+    schedule();
+  }, [enabled, dirty, content, schedule]);
 
   // Backgrounded, closed or navigated away: write what is pending now, since
   // the page may not get another chance.
@@ -92,28 +127,30 @@ export function useEditorDraft({ kind, entryId, active, dirty, content, disabled
   /** Drops the draft: the edit was discarded or left unchanged. */
   const discard = useCallback(() => {
     cancelPending();
-    stored.current = false;
+    const wasOwned = owned.current;
+    owned.current = false;
     const { kind, entryId } = latest.current;
-    if (!disabled) void deleteEditorDraft(kind, entryId);
+    if (wasOwned && !disabled) void deleteEditorDraft(kind, entryId);
   }, [cancelPending, disabled]);
 
   /**
    * Call when the editor hands its content to onSave. The draft goes once the
    * save succeeds (unless typed into again since); if it fails, the content
-   * is kept as a draft to restore.
+   * is kept as a draft, offered again the next time this editor opens.
    */
   const settleSave = useCallback(
     (result: unknown, savedContent: EditorDraftContent) => {
       cancelPending();
-      stored.current = false;
+      const wasOwned = owned.current;
+      owned.current = false;
       if (disabled) return;
-      const { kind, entryId } = latest.current;
+      const { kind, entryId, baseVersion } = latest.current;
       const startedAt = Date.now();
       void Promise.resolve(result)
         .catch(() => false)
         .then((ok) => {
-          if (ok === false) void storeDraft(kind, entryId, savedContent);
-          else void deleteEditorDraft(kind, entryId, startedAt);
+          if (ok === false) void storeDraft(kind, entryId, baseVersion, savedContent);
+          else if (wasOwned) void deleteEditorDraft(kind, entryId, startedAt);
         });
     },
     [cancelPending, disabled],

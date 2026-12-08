@@ -95,7 +95,9 @@
     "discard": "Discard",
     "keepEditing": "Keep editing",
     "draftRestored": "Unsaved changes restored",
-    "draftRestoredDesc": "What you were writing is back in the editor. It isn't saved yet."
+    "draftRestoredDesc": "What you were writing is back in the editor. It isn't saved yet.",
+    "savedAsCopy": "Saved as a copy",
+    "savedAsCopyDesc": "The original was changed elsewhere while you were editing. Both versions are kept."
   },
   "import": {
     "invalidFormat": "Invalid import file format",

@@ -98,7 +98,9 @@
     "discard": "Descartar",
     "keepEditing": "Seguir editando",
     "draftRestored": "Cambios sin guardar recuperados",
-    "draftRestoredDesc": "Lo que estabas escribiendo vuelve a estar en el editor. Aún no está guardado."
+    "draftRestoredDesc": "Lo que estabas escribiendo vuelve a estar en el editor. Aún no está guardado.",
+    "savedAsCopy": "Cambios guardados como copia",
+    "savedAsCopyDesc": "El original se modificó en otro lugar mientras lo editabas. Ahora tienes las dos versiones."
   },
   "import": {
     "invalidFormat": "El formato del archivo de importación no es válido",

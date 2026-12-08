@@ -45,7 +45,8 @@ import { Drawer, DrawerContent, DrawerHeader, DrawerTitle, DrawerFooter, DrawerC
 import { ToastAction } from "@/components/ui/toast";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { sameStringArrays, useEditorDraft } from "@/hooks/useEditorDraft";
-import type { EditorDraftContent } from "@/services/editorDraftStore";
+import type { EditorDraft, EditorDraftContent } from "@/services/editorDraftStore";
+import { dismissOpenLayer } from "@/utils/dismissOpenLayer";
 import { DiscardChangesDialog } from "@/components/editor/DiscardChangesDialog";
 import { FloatingSaveButton } from "@/components/editor/FloatingSaveButton";
 import { useFloatingSave } from "@/hooks/useFloatingSave";
@@ -92,13 +93,13 @@ interface JournalEntryProps {
   startAsDream?: boolean;
   /** Stores the dreamer's own thoughts with this dream without leaving view mode. */
   onSaveDreamThoughts?: (entry: JournalEntryData, thoughts: string) => Promise<void>;
-  /** Unsaved content from an earlier session: opens the editor with it. */
-  restoreDraft?: EditorDraftContent | null;
+  /** Opens the editor (to bring back unsaved content kept from an earlier session). */
+  openEditor?: boolean;
 }
 
 const PREDEFINED_ACTIVITY_KEYS = PREDEFINED_ACTIVITIES.map(a => a.key);
 
-const JournalEntryInner = ({ entry, onSave, onDelete, onCancel, isEditing = false, onEditingChange, allEntries = [], isPro = false, isDemo = false, editingEntryId, onEditStart, onEditEnd, onSaveReflection, onSaveDreamThoughts, startAsDream = false, restoreDraft = null }: JournalEntryProps) => {
+const JournalEntryInner = ({ entry, onSave, onDelete, onCancel, isEditing = false, onEditingChange, allEntries = [], isPro = false, isDemo = false, editingEntryId, onEditStart, onEditEnd, onSaveReflection, onSaveDreamThoughts, startAsDream = false, openEditor = false }: JournalEntryProps) => {
   const [isEditMode, setIsEditMode] = useState(isEditing);
   const [title, setTitle] = useState(entry?.title || "");
   const [body, setBody] = useState(entry?.body || "");
@@ -135,34 +136,57 @@ const JournalEntryInner = ({ entry, onSave, onDelete, onCancel, isEditing = fals
     dream: dreamDetails,
   }), [title, body, tags, mood, activities, images, selectedDate, isDream, dreamDetails]);
 
+  // What the editor shows when it opens: the entry as it was then, and its
+  // version. An untouched editor follows newer versions (e.g. from sync); once
+  // edited it keeps this version, so a newer one is never saved over.
+  const [base, setBase] = useState(() => ({ entry, version: entry ? entry.updatedAt.getTime() : null as number | null }));
+
   // Unsaved changes. A new entry counts once it holds text or a picture, so an
   // untouched one never turns into an empty entry.
   const isDirty = useMemo(() => {
-    if (!entry) return title.trim() !== '' || body.trim() !== '' || images.length > 0;
-    return title !== (entry.title || '') ||
-      body !== (entry.body || '') ||
-      !sameStringArrays(tags, entry.tags || []) ||
-      !sameStringArrays(images, entry.images || []) ||
-      selectedDate.toISOString().split('T')[0] !== (entry.date || new Date()).toISOString().split('T')[0] ||
-      isDream !== (entry.type === 'dream') ||
-      (!isDream && (mood !== (entry.mood || 'okay') || !sameStringArrays(activities, entry.activities || []))) ||
-      (isDream && JSON.stringify(dreamDetails) !== JSON.stringify(entry.dream ?? { feelings: [] }));
-  }, [entry, title, body, tags, images, selectedDate, isDream, mood, activities, dreamDetails]);
+    const from = base.entry;
+    if (!from) return title.trim() !== '' || body.trim() !== '' || images.length > 0;
+    return title !== (from.title || '') ||
+      body !== (from.body || '') ||
+      !sameStringArrays(tags, from.tags || []) ||
+      !sameStringArrays(images, from.images || []) ||
+      selectedDate.toISOString().split('T')[0] !== (from.date || new Date()).toISOString().split('T')[0] ||
+      isDream !== (from.type === 'dream') ||
+      (!isDream && (mood !== (from.mood || 'okay') || !sameStringArrays(activities, from.activities || []))) ||
+      (isDream && JSON.stringify(dreamDetails) !== JSON.stringify(from.dream ?? { feelings: [] }));
+  }, [base, title, body, tags, images, selectedDate, isDream, mood, activities, dreamDetails]);
 
   const editorRef = useRef<HTMLDivElement>(null);
   const saveBarRef = useRef<HTMLDivElement>(null);
   const showFloatingSave = useFloatingSave(editorRef, saveBarRef, isEditMode);
 
+  // Unsaved content kept from an earlier session or a failed save comes back
+  // when the editor opens, with the version it was written against.
+  const restore = (kept: EditorDraft) => {
+    const restored = kept.content;
+    setTitle(restored.title ?? "");
+    setBody(restored.body ?? "");
+    setTags(restored.tags ?? []);
+    if (restored.mood) setMood(restored.mood);
+    setActivities(restored.activities ?? []);
+    setImages(restored.images ?? []);
+    if (restored.date) setSelectedDate(new Date(restored.date));
+    setIsDream(!!restored.isDream);
+    setDreamDetails(restored.dream ?? { feelings: [] });
+    setBase(prev => ({ ...prev, version: kept.baseVersion }));
+    toast({ title: t('editor.draftRestored'), description: t('editor.draftRestoredDesc') });
+  };
+
   const draft = useEditorDraft({
     kind: 'journal',
     entryId: entry?.id ?? null,
+    baseVersion: base.version,
     active: isEditMode,
     dirty: isDirty,
     content: draftContent,
+    onRestore: restore,
     disabled: isDemo,
   });
-
-
 
   // Check if another entry is being edited
   const isAnotherEntryEditing = editingEntryId && editingEntryId !== entry?.id && editingEntryId !== 'new-entry';
@@ -179,10 +203,11 @@ const JournalEntryInner = ({ entry, onSave, onDelete, onCancel, isEditing = fals
     tag => !tags.some(existing => existing.toLowerCase() === tag.toLowerCase())
   );
 
-  // Sync state when entry prop updates (e.g., snapshot -> full decrypted data)
-  // Only sync when NOT in edit mode to avoid overwriting user edits
+  // Sync state when entry prop updates (e.g., snapshot -> full decrypted data,
+  // or a newer version from sync). Never over the user's edits.
   useEffect(() => {
-    if (!isEditMode && entry) {
+    if (entry && (!isEditMode || !isDirty)) {
+      setBase({ entry, version: entry.updatedAt.getTime() });
       setTitle(entry.title || "");
       setBody(entry.body || "");
       setTags(entry.tags || []);
@@ -193,28 +218,30 @@ const JournalEntryInner = ({ entry, onSave, onDelete, onCancel, isEditing = fals
       setIsDream(entry.type === 'dream');
       setDreamDetails(entry.dream ?? { feelings: [] });
     }
-  }, [entry?.id, entry?.body, entry?.updatedAt, entry?.type, isEditMode]);
+  }, [entry, isDirty, isEditMode]);
 
-  // Open with unsaved content kept from an earlier session. Declared after the
-  // sync above so the draft wins when both run at once.
+  const enterEditMode = () => {
+    setIsEditMode(true);
+    onEditStart?.();
+    onEditingChange?.(true);
+  };
+
+  // Opened from outside, to bring back unsaved content.
   useEffect(() => {
-    if (!restoreDraft) return;
-    setTitle(restoreDraft.title ?? "");
-    setBody(restoreDraft.body ?? "");
-    setTags(restoreDraft.tags ?? []);
-    if (restoreDraft.mood) setMood(restoreDraft.mood);
-    setActivities(restoreDraft.activities ?? []);
-    setImages(restoreDraft.images ?? []);
-    if (restoreDraft.date) setSelectedDate(new Date(restoreDraft.date));
-    setIsDream(!!restoreDraft.isDream);
-    setDreamDetails(restoreDraft.dream ?? { feelings: [] });
-    if (!isEditMode) {
-      setIsEditMode(true);
-      onEditStart?.();
-      onEditingChange?.(true);
+    if (openEditor && !isEditMode) enterEditMode();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openEditor]);
+
+  // An editor that goes away while open (filtered out, removed by sync) says so.
+  const editModeRef = useRef(isEditMode);
+  editModeRef.current = isEditMode;
+  useEffect(() => () => {
+    if (editModeRef.current) {
+      onEditEnd?.();
+      onEditingChange?.(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [restoreDraft]);
+  }, []);
 
   const toggleDream = () => {
     const next = !isDream;
@@ -244,6 +271,9 @@ const JournalEntryInner = ({ entry, onSave, onDelete, onCancel, isEditing = fals
   const leaveRef = useRef<() => void>(() => {});
   leaveRef.current = () => {
     if (!isEditMode) return;
+    // A dialog or drawer open over the editor (e.g. "Discard changes?") closes
+    // first; the editor stays as it is.
+    if (dismissOpenLayer()) return;
     if (isDirty) handleSave();
     else closeEditor();
   };
@@ -277,8 +307,12 @@ const JournalEntryInner = ({ entry, onSave, onDelete, onCancel, isEditing = fals
       return;
     }
 
+    // Changed elsewhere since this edit began: the edit is saved as a separate
+    // entry, so neither version is lost.
+    const savesAsCopy = !!entry && base.version !== null && entry.updatedAt.getTime() !== base.version;
+
     const saveResult = onSave({
-      ...(entry?.id && { id: entry.id }), // Pass existing ID if editing
+      ...(entry?.id && !savesAsCopy && { id: entry.id }), // Pass existing ID if editing
       date: selectedDate,
       title,
       body,
@@ -293,10 +327,15 @@ const JournalEntryInner = ({ entry, onSave, onDelete, onCancel, isEditing = fals
       ...(isDream && {
         type: 'dream' as const,
         dream: dreamDetails,
-        ...(entry?.dreamReflection && { dreamReflection: entry.dreamReflection }),
+        ...(entry?.dreamReflection && !savesAsCopy && { dreamReflection: entry.dreamReflection }),
       }),
     });
     draft.settleSave(saveResult, { ...draftContent, tags: finalTags });
+    if (savesAsCopy) {
+      void Promise.resolve(saveResult).then((ok) => {
+        if (ok !== false) toast({ title: t('editor.savedAsCopy'), description: t('editor.savedAsCopyDesc') });
+      });
+    }
     setTags(finalTags);
     setIsEditMode(false);
     onEditEnd?.();
@@ -739,9 +778,7 @@ const JournalEntryInner = ({ entry, onSave, onDelete, onCancel, isEditing = fals
                   });
                   return;
                 }
-                setIsEditMode(true);
-                onEditStart?.();
-                onEditingChange?.(true);
+                enterEditMode();
               }}
               title={isAnotherEntryEditing ? t('journal.finishEditingFirst') : t('journal.editEntry')}
               aria-label={isAnotherEntryEditing ? t('journal.finishEditingFirst') : t('journal.editEntry')}
@@ -1284,6 +1321,6 @@ export const JournalEntry = memo(JournalEntryInner, (prev, next) => {
   if (prev.isPro !== next.isPro) return false;
   if (prev.isDemo !== next.isDemo) return false;
   if (prev.allEntries !== next.allEntries) return false;
-  if (prev.restoreDraft !== next.restoreDraft) return false;
+  if (prev.openEditor !== next.openEditor) return false;
   return true;
 });

@@ -92,7 +92,9 @@
     "discard": "버리기",
     "keepEditing": "계속 편집",
     "draftRestored": "작성 중이던 내용 복원됨",
-    "draftRestoredDesc": "편집기에 다시 불러왔습니다. 아직 저장되지 않았습니다."
+    "draftRestoredDesc": "편집기에 다시 불러왔습니다. 아직 저장되지 않았습니다.",
+    "savedAsCopy": "사본으로 저장됨",
+    "savedAsCopyDesc": "편집하는 동안 원본이 다른 곳에서 변경되었습니다. 두 버전 모두 유지됩니다."
   },
   "import": {
     "invalidFormat": "잘못된 가져오기 파일 형식입니다",

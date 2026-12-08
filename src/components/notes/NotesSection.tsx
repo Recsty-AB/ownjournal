@@ -6,8 +6,6 @@ import { useTranslation } from "react-i18next";
 import { NoteCard, NoteSaveData } from "./NoteCard";
 import type { JournalEntryData } from "@/components/journal/JournalEntry";
 import { useStoredDrafts } from "@/hooks/useEditorDraft";
-import type { EditorDraft } from "@/services/editorDraftStore";
-import { useToast } from "@/hooks/use-toast";
 
 interface NotesSectionProps {
   notes: JournalEntryData[];
@@ -17,11 +15,15 @@ interface NotesSectionProps {
   onDeleteNote: (id: string) => void;
   /** Whether any note editor is open. */
   onEditingChange?: (isEditing: boolean) => void;
+  /**
+   * The signed-in user's full notes are loaded (not the startup snapshot), so
+   * unsaved writing from an earlier session may be reopened.
+   */
+  draftsReady?: boolean;
 }
 
-export const NotesSection = ({ notes, allTags, onSaveNote, onDeleteNote, onEditingChange }: NotesSectionProps) => {
+export const NotesSection = ({ notes, allTags, onSaveNote, onDeleteNote, onEditingChange, draftsReady = true }: NotesSectionProps) => {
   const { t } = useTranslation();
-  const { toast } = useToast();
   const [search, setSearch] = useState("");
   const [showNewNote, setShowNewNote] = useState(false);
 
@@ -38,9 +40,9 @@ export const NotesSection = ({ notes, allTags, onSaveNote, onDeleteNote, onEditi
   }, []);
 
   // Unsaved notes from an earlier session (app closed or killed while editing)
-  // reopen in their editors.
-  const storedDrafts = useStoredDrafts('note', notes);
-  const [restoredDrafts, setRestoredDrafts] = useState<EditorDraft[]>([]);
+  // reopen their editors, which bring the text back.
+  const storedDrafts = useStoredDrafts('note', notes, !draftsReady);
+  const [reopenIds, setReopenIds] = useState<string[]>([]);
   const draftRestoreDone = useRef(false);
   useEffect(() => {
     if (!storedDrafts || draftRestoreDone.current) return;
@@ -53,13 +55,11 @@ export const NotesSection = ({ notes, allTags, onSaveNote, onDeleteNote, onEditi
     if (restorable.length === 0) return;
     draftRestoreDone.current = true;
     if (restorable.some(d => d.entryId === null)) setShowNewNote(true);
-    setRestoredDrafts(restorable);
-    toast({ title: t('editor.draftRestored'), description: t('editor.draftRestoredDesc') });
-  }, [storedDrafts, notes, toast, t]);
+    setReopenIds(restorable.flatMap(d => (d.entryId === null ? [] : [d.entryId])));
+  }, [storedDrafts, notes]);
 
-  const restoredFor = (id: string | null) => restoredDrafts.find(d => d.entryId === id)?.content ?? null;
-  const forgetRestored = (id: string | null) =>
-    setRestoredDrafts(prev => (prev.some(d => d.entryId === id) ? prev.filter(d => d.entryId !== id) : prev));
+  const forgetReopen = (id: string) =>
+    setReopenIds(prev => (prev.includes(id) ? prev.filter(x => x !== id) : prev));
 
   const filteredNotes = useMemo(() => {
     const sorted = [...notes].sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
@@ -75,7 +75,6 @@ export const NotesSection = ({ notes, allTags, onSaveNote, onDeleteNote, onEditi
   const handleSaveNew = (note: NoteSaveData) => {
     const result = onSaveNote(note);
     setShowNewNote(false);
-    forgetRestored(null);
     return result;
   };
 
@@ -108,13 +107,9 @@ export const NotesSection = ({ notes, allTags, onSaveNote, onDeleteNote, onEditi
         <NoteCard
           allTags={allTags}
           onSave={handleSaveNew}
-          onCancel={() => {
-            setShowNewNote(false);
-            forgetRestored(null);
-          }}
+          onCancel={() => setShowNewNote(false)}
           isEditing
           onEditingChange={(editing) => trackEditing('new', editing)}
-          restoreDraft={restoredFor(null)}
         />
       )}
 
@@ -139,13 +134,13 @@ export const NotesSection = ({ notes, allTags, onSaveNote, onDeleteNote, onEditi
               note={note}
               allTags={allTags}
               onSave={(saved) => {
-                forgetRestored(note.id);
+                forgetReopen(note.id);
                 return onSaveNote(saved);
               }}
-              onCancel={() => forgetRestored(note.id)}
+              onCancel={() => forgetReopen(note.id)}
               onDelete={onDeleteNote}
               onEditingChange={(editing) => trackEditing(note.id, editing)}
-              restoreDraft={restoredFor(note.id)}
+              openEditor={reopenIds.includes(note.id)}
             />
           ))}
         </>

@@ -95,7 +95,9 @@
     "discard": "Hylkää",
     "keepEditing": "Jatka muokkaamista",
     "draftRestored": "Kesken jäänyt teksti palautettu",
-    "draftRestoredDesc": "Kirjoittamasi teksti on taas editorissa. Sitä ei ole vielä tallennettu."
+    "draftRestoredDesc": "Kirjoittamasi teksti on taas editorissa. Sitä ei ole vielä tallennettu.",
+    "savedAsCopy": "Tallennettu kopiona",
+    "savedAsCopyDesc": "Alkuperäistä muutettiin muualla, kun muokkasit sitä. Molemmat versiot säilyvät."
   },
   "import": {
     "invalidFormat": "Virheellinen tuontitiedostomuoto",

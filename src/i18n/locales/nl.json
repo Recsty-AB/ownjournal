@@ -95,7 +95,9 @@
     "discard": "Weggooien",
     "keepEditing": "Verder schrijven",
     "draftRestored": "Niet-opgeslagen tekst hersteld",
-    "draftRestoredDesc": "Wat u schreef, staat weer in de editor, maar is nog niet opgeslagen."
+    "draftRestoredDesc": "Wat u schreef, staat weer in de editor, maar is nog niet opgeslagen.",
+    "savedAsCopy": "Opgeslagen als kopie",
+    "savedAsCopyDesc": "Het origineel is elders gewijzigd terwijl u het bewerkte. Beide versies blijven bewaard."
   },
   "import": {
     "invalidFormat": "Ongeldig importbestandsformaat",

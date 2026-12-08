@@ -23,7 +23,7 @@ import { cloudRateLimiter, AdaptiveRateLimiter } from '@/utils/adaptiveRateLimit
 import { CloudErrorCode, createCloudError, getCloudErrorCode, isCloudError } from '@/utils/cloudErrorCodes';
 import { FEATURES } from '@/config/features';
 import { convertStoredPatternsReport } from './dreamPatternsReportStore';
-import { convertEditorDrafts, deleteAllEditorDrafts, deleteEditorDraftsForEntry } from './editorDraftStore';
+import { convertEditorDrafts, deleteAllEditorDrafts, deleteEditorDraftsForEntry, reEncryptEditorDrafts } from './editorDraftStore';
 import {
   DREAM_PATTERNS_REPORT_CLEARED,
   DREAM_PATTERNS_REPORT_KEY,
@@ -3253,6 +3253,9 @@ class StorageServiceV2 {
       }
     }
 
+    // Unsaved editor drafts follow the entries to the new key.
+    await reEncryptEditorDrafts(oldKey, this.masterKey);
+
     if (import.meta.env.DEV) console.log('✅ Re-encryption complete');
   }
 
@@ -6267,6 +6270,11 @@ class StorageServiceV2 {
           })
         )
       );
+
+      // Unsaved edits of those entries go with them.
+      for (const id of toDeleteLocal) {
+        await deleteEditorDraftsForEntry(id);
+      }
     }
 
     // Batch save to IndexedDB (with deduplication by ID)

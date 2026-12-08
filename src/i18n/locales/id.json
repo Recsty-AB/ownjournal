@@ -92,7 +92,9 @@
     "discard": "Buang",
     "keepEditing": "Lanjutkan menulis",
     "draftRestored": "Tulisanmu dipulihkan",
-    "draftRestoredDesc": "Yang terakhir kamu tulis sudah ada lagi di editor, tapi belum disimpan."
+    "draftRestoredDesc": "Yang terakhir kamu tulis sudah ada lagi di editor, tapi belum disimpan.",
+    "savedAsCopy": "Disimpan sebagai salinan",
+    "savedAsCopyDesc": "Yang asli diubah di tempat lain saat kamu mengeditnya. Kedua versi tetap ada."
   },
   "import": {
     "invalidFormat": "Format file impor tidak valid",
