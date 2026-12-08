@@ -50,6 +50,7 @@ import { dismissOpenLayer } from "@/utils/dismissOpenLayer";
 import { DiscardChangesDialog } from "@/components/editor/DiscardChangesDialog";
 import { FloatingSaveButton } from "@/components/editor/FloatingSaveButton";
 import { useFloatingSave } from "@/hooks/useFloatingSave";
+import { editableSignature, sameEditableContent } from "@/utils/editableContent";
 
 export interface JournalEntryData {
   id: string;
@@ -138,8 +139,13 @@ const JournalEntryInner = ({ entry, onSave, onDelete, onCancel, isEditing = fals
 
   // What the editor shows when it opens: the entry as it was then, and its
   // version. An untouched editor follows newer versions (e.g. from sync); once
-  // edited it keeps this version, so a newer one is never saved over.
-  const [base, setBase] = useState(() => ({ entry, version: entry ? entry.updatedAt.getTime() : null as number | null }));
+  // edited it keeps this one, so a newer one whose writing differs is never
+  // saved over. `signature` is set when a kept draft brings its own base.
+  const [base, setBase] = useState(() => ({
+    entry,
+    version: entry ? entry.updatedAt.getTime() : null as number | null,
+    signature: null as string | null,
+  }));
 
   // Unsaved changes. A new entry counts once it holds text or a picture, so an
   // untouched one never turns into an empty entry.
@@ -173,14 +179,22 @@ const JournalEntryInner = ({ entry, onSave, onDelete, onCancel, isEditing = fals
     if (restored.date) setSelectedDate(new Date(restored.date));
     setIsDream(!!restored.isDream);
     setDreamDetails(restored.dream ?? { feelings: [] });
-    setBase(prev => ({ ...prev, version: kept.baseVersion }));
+    // A draft that does not know its base ('') counts any newer version as changed.
+    setBase(prev => ({ ...prev, version: kept.baseVersion, signature: kept.baseSignature ?? '' }));
     toast({ title: t('editor.draftRestored'), description: t('editor.draftRestoredDesc') });
   };
+
+  // Only worked out while editing, for the draft.
+  const baseSignature = useMemo(
+    () => (isEditMode && base.entry ? base.signature ?? editableSignature(base.entry) : null),
+    [isEditMode, base],
+  );
 
   const draft = useEditorDraft({
     kind: 'journal',
     entryId: entry?.id ?? null,
     baseVersion: base.version,
+    baseSignature,
     active: isEditMode,
     dirty: isDirty,
     content: draftContent,
@@ -204,21 +218,28 @@ const JournalEntryInner = ({ entry, onSave, onDelete, onCancel, isEditing = fals
   );
 
   // Sync state when entry prop updates (e.g., snapshot -> full decrypted data,
-  // or a newer version from sync). Never over the user's edits.
+  // or a newer version from sync). Never over the user's edits. An entry whose
+  // writing is unchanged (a reload, a reflection added) leaves the fields be.
   useEffect(() => {
-    if (entry && (!isEditMode || !isDirty)) {
-      setBase({ entry, version: entry.updatedAt.getTime() });
-      setTitle(entry.title || "");
-      setBody(entry.body || "");
-      setTags(entry.tags || []);
-      setMood(entry.mood || 'okay');
-      setActivities(entry.activities || []);
-      setImages(entry.images || []);
-      setSelectedDate(entry.date || new Date());
-      setIsDream(entry.type === 'dream');
-      setDreamDetails(entry.dream ?? { feelings: [] });
+    if (!entry || (isEditMode && isDirty)) return;
+    const version = entry.updatedAt.getTime();
+    const rebase = (prev: typeof base) =>
+      prev.entry === entry && prev.version === version && prev.signature === null ? prev : { entry, version, signature: null };
+    if (!isDirty && base.entry && (base.entry === entry || sameEditableContent(base.entry, entry))) {
+      if (version !== base.version) setBase(rebase);
+      return;
     }
-  }, [entry, isDirty, isEditMode]);
+    setBase(rebase);
+    setTitle(entry.title || "");
+    setBody(entry.body || "");
+    setTags(entry.tags || []);
+    setMood(entry.mood || 'okay');
+    setActivities(entry.activities || []);
+    setImages(entry.images || []);
+    setSelectedDate(entry.date || new Date());
+    setIsDream(entry.type === 'dream');
+    setDreamDetails(entry.dream ?? { feelings: [] });
+  }, [entry, isDirty, isEditMode, base]);
 
   const enterEditMode = () => {
     setIsEditMode(true);
@@ -307,9 +328,12 @@ const JournalEntryInner = ({ entry, onSave, onDelete, onCancel, isEditing = fals
       return;
     }
 
-    // Changed elsewhere since this edit began: the edit is saved as a separate
-    // entry, so neither version is lost.
-    const savesAsCopy = !!entry && base.version !== null && entry.updatedAt.getTime() !== base.version;
+    // The writing was changed elsewhere since this edit began: the edit is
+    // saved as a separate entry, so neither version is lost. When only the
+    // app's parts changed (a reflection, analysis), it is saved over the newer
+    // version, which keeps them.
+    const savesAsCopy = !!entry && !!base.entry && base.version !== null && entry.updatedAt.getTime() !== base.version &&
+      (base.signature !== null ? editableSignature(entry) !== base.signature : !sameEditableContent(entry, base.entry));
 
     const saveResult = onSave({
       ...(entry?.id && !savesAsCopy && { id: entry.id }), // Pass existing ID if editing

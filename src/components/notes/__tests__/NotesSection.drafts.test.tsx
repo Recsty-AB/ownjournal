@@ -8,6 +8,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { NotesSection } from '../NotesSection';
 import type { JournalEntryData } from '@/components/journal/JournalEntry';
 import type { EditorDraft } from '@/services/editorDraftStore';
+import { editableSignature } from '@/utils/editableContent';
 
 const toast = vi.hoisted(() => vi.fn());
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast }) }));
@@ -47,7 +48,8 @@ const back = () => act(() => {
 });
 const VERSION = new Date('2026-01-02').getTime();
 const noteDraft = (entryId: string | null, body: string, savedAt = 1, baseVersion: number | null = entryId ? VERSION : null): EditorDraft => ({
-  kind: 'note', entryId, baseVersion, savedAt, content: { title: entryId ? 'Groceries' : '', body, tags: [] },
+  kind: 'note', entryId, baseVersion, baseSignature: entryId ? editableSignature(makeNote()) : null, savedAt,
+  content: { title: entryId ? 'Groceries' : '', body, tags: [] },
 });
 const draftWritten = (body: string) =>
   waitFor(() =>
@@ -143,6 +145,20 @@ describe('NotesSection leaving the editor', () => {
     expect(onSaveNote.mock.calls[0][0]).not.toHaveProperty('id');
     await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'editor.savedAsCopy' })));
   });
+
+  it('saves a note edit over a newer version whose writing is unchanged', async () => {
+    const onSaveNote = vi.fn(async (_note: object) => true);
+    const { rerender } = render(<NotesSection notes={[makeNote()]} allTags={[]} onSaveNote={onSaveNote} onDeleteNote={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'common.edit' }));
+    fireEvent.change(screen.getByPlaceholderText('notes.startWriting'), { target: { value: 'Milk, eggs' } });
+
+    rerender(<NotesSection notes={[makeNote({ updatedAt: new Date('2026-01-03') })]} allTags={[]} onSaveNote={onSaveNote} onDeleteNote={vi.fn()} />);
+    back();
+
+    expect(onSaveNote).toHaveBeenCalledWith(expect.objectContaining({ id: 'n1', body: 'Milk, eggs' }));
+    await act(async () => {});
+    expect(toast).not.toHaveBeenCalledWith(expect.objectContaining({ title: 'editor.savedAsCopy' }));
+  });
 });
 
 describe('NotesSection restoring drafts', () => {
@@ -168,6 +184,17 @@ describe('NotesSection restoring drafts', () => {
 
     expect(onSaveNote).toHaveBeenCalledWith(expect.objectContaining({ body: 'Milk, bread' }));
     expect(onSaveNote.mock.calls[0][0]).not.toHaveProperty('id');
+  });
+
+  it('saves a kept draft over its note when only the version changed since', async () => {
+    store.put(noteDraft('n1', 'Milk, bread'));
+    const onSaveNote = vi.fn(async (_note: object) => true);
+    render(<NotesSection notes={[makeNote({ updatedAt: new Date('2026-01-03') })]} allTags={[]} onSaveNote={onSaveNote} onDeleteNote={vi.fn()} />);
+    await waitFor(() => expect(screen.getByDisplayValue('Milk, bread')).toBeInTheDocument());
+
+    back();
+
+    expect(onSaveNote).toHaveBeenCalledWith(expect.objectContaining({ id: 'n1', body: 'Milk, bread' }));
   });
 
   it('reopens nothing until the full notes are loaded', async () => {

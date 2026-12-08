@@ -38,6 +38,7 @@ import { connectionStateManager } from "@/services/connectionStateManager";
 import { iapService, type IAPEntitlement } from "@/services/iapService";
 import { isIapOnlyCountry } from "@/config/iapOnlyCountries";
 import { getCachedCountry } from "@/utils/userCountry";
+import { untilStored } from "@/utils/untilStored";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { ToastAction } from "@/components/ui/toast";
@@ -1744,8 +1745,9 @@ const Index = () => {
     return unsubscribe;
   }, [toast]);
 
-  // Resolves to whether the entry was stored, so an editor can keep its draft
-  // when it was not.
+  // Resolves to whether the entry was stored, as soon as it is stored on this
+  // device (the cloud upload may take longer), so an editor can drop its draft
+  // then, or keep it when the save failed.
   const handleSaveEntry = async (entryData: Omit<JournalEntryData, "id" | "createdAt" | "updatedAt"> & { id?: string }): Promise<boolean> => {
     // Find existing entry if editing
     const existingEntry = entryData.id ? entries.find((e) => e.id === entryData.id) : null;
@@ -1779,52 +1781,54 @@ const Index = () => {
       duration: 30000, // Keep it visible until we update it
     });
 
-    try {
-      // Save to encrypted IndexedDB and cloud in background
-      await storageServiceV2.saveEntry(newEntry);
+    return untilStored(async (onStored) => {
+      try {
+        // Save to encrypted IndexedDB and cloud in background
+        await storageServiceV2.saveEntry(newEntry, { onStored });
 
-      // Update the toast to show success (don't claim "synced" when offline)
-      savingToast.update({
-        id: savingToast.id,
-        title: isNote ? t('notes.saved') : t('index.entrySaved'),
-        description: navigator.onLine
-          ? (isNote ? t('notes.savedDesc') : t('index.entrySavedDesc'))
-          : (isNote ? t('notes.savedOfflineDesc') : t('index.entrySavedOfflineDesc')),
-        duration: 3000,
-      });
+        // Update the toast to show success (don't claim "synced" when offline)
+        savingToast.update({
+          id: savingToast.id,
+          title: isNote ? t('notes.saved') : t('index.entrySaved'),
+          description: navigator.onLine
+            ? (isNote ? t('notes.savedDesc') : t('index.entrySavedDesc'))
+            : (isNote ? t('notes.savedOfflineDesc') : t('index.entrySavedOfflineDesc')),
+          duration: 3000,
+        });
 
-      if (existingIndex < 0 && !isNote) {
-        const entryCount = journalEntries.length + 1;
-        // Let the editor close and the toast settle before the OS review sheet
-        setTimeout(() => {
-          if (isEditingRef.current) return;
-          void maybeRequestAppReview({ entryCount, hadSyncError: hadSyncErrorRef.current });
-        }, 2000);
+        if (existingIndex < 0 && !isNote) {
+          const entryCount = journalEntries.length + 1;
+          // Let the editor close and the toast settle before the OS review sheet
+          setTimeout(() => {
+            if (isEditingRef.current) return;
+            void maybeRequestAppReview({ entryCount, hadSyncError: hadSyncErrorRef.current });
+          }, 2000);
+        }
+        return true;
+      } catch (error) {
+        if (import.meta.env.DEV) console.error("Failed to save entry:", error);
+
+        // Rollback the optimistic update on error
+        if (existingIndex >= 0) {
+          // Restore original entry
+          const refreshedEntries = await storageServiceV2.getAllEntries();
+          setEntries(refreshedEntries);
+        } else {
+          // Remove the newly added entry
+          setEntries((prev) => prev.filter((e) => e.id !== newEntry.id));
+        }
+
+        // Update toast to show error
+        savingToast.update({
+          id: savingToast.id,
+          title: isNote ? t('notes.failedToSave') : t('index.failedToSaveEntry'),
+          description: error instanceof Error ? translateCloudError(error, t) : t('index.pleaseTryAgain'),
+          variant: "destructive",
+          duration: 5000,
+        });
+        return false;
       }
-      return true;
-    } catch (error) {
-      if (import.meta.env.DEV) console.error("Failed to save entry:", error);
-
-      // Rollback the optimistic update on error
-      if (existingIndex >= 0) {
-        // Restore original entry
-        const refreshedEntries = await storageServiceV2.getAllEntries();
-        setEntries(refreshedEntries);
-      } else {
-        // Remove the newly added entry
-        setEntries((prev) => prev.filter((e) => e.id !== newEntry.id));
-      }
-
-      // Update toast to show error
-      savingToast.update({
-        id: savingToast.id,
-        title: isNote ? t('notes.failedToSave') : t('index.failedToSaveEntry'),
-        description: error instanceof Error ? translateCloudError(error, t) : t('index.pleaseTryAgain'),
-        variant: "destructive",
-        duration: 5000,
-      });
-      return false;
-    }
+    });
   };
 
   // Saves a new dream reflection into the entry (inside its encrypted payload)

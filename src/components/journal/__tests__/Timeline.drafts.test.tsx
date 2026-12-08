@@ -28,6 +28,7 @@ const store = vi.hoisted(() => {
   };
 });
 vi.mock('@/services/editorDraftStore', () => store);
+import { editableSignature } from '@/utils/editableContent';
 
 const entry: JournalEntryData = {
   id: 'e1',
@@ -43,7 +44,8 @@ const entry: JournalEntryData = {
 
 const VERSION = entry.updatedAt.getTime();
 const journalDraft = (entryId: string | null, body: string, savedAt = 1): EditorDraft => ({
-  kind: 'journal', entryId, baseVersion: entryId ? VERSION : null, savedAt, content: { title: entryId ? 'Monday' : '', body, tags: [] },
+  kind: 'journal', entryId, baseVersion: entryId ? VERSION : null, baseSignature: entryId ? editableSignature(entry) : null, savedAt,
+  content: { title: entryId ? 'Monday' : '', body, tags: [] },
 });
 
 const timeline = (entries: JournalEntryData[], onEditingChange = vi.fn(), draftsReady = true) => (

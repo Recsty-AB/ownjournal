@@ -1,7 +1,8 @@
 /**
  * Unsaved editor drafts follow their entries through the storage service: they
- * go when an entry is deleted on another device, and follow the journal to a
- * new key when the cloud's key replaces this device's.
+ * go when an entry is deleted on another device, follow the journal to a new
+ * key when the cloud's key replaces this device's, and can go as soon as a
+ * saved entry is stored on this device, before its upload.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
@@ -127,6 +128,7 @@ const drafts = vi.hoisted(() => ({
 vi.mock('../editorDraftStore', () => drafts);
 
 import { storageServiceV2 } from '../storageServiceV2';
+import { cloudStorageService } from '../cloudStorageService';
 import { setCurrentUserId } from '@/utils/userScope';
 
 const service = storageServiceV2 as any;
@@ -162,5 +164,36 @@ describe('storageServiceV2 and editor drafts', () => {
     }
 
     expect(drafts.reEncryptEditorDrafts).toHaveBeenCalledWith(oldKey, newKey);
+  });
+
+  it('reports a saved entry as stored on this device before its upload ends', async () => {
+    vi.mocked(cloudStorageService.getPrimaryProvider).mockReturnValue({ name: 'cloud' } as never);
+    // Every upload (the operation log first, then the entry) hangs until released.
+    const pending: (() => void)[] = [];
+    vi.mocked(cloudStorageService.uploadToAll).mockImplementation(
+      () => new Promise<void>((resolve) => { pending.push(resolve); }),
+    );
+    const wasOnline = service.isOnline;
+    service.isOnline = true;
+    const now = new Date();
+    const onStored = vi.fn(() => {
+      expect(store('entries').has('e1')).toBe(true);
+    });
+    try {
+      const saving = storageServiceV2.saveEntry(
+        { id: 'e1', date: now, title: 'T', body: 'B', tags: [], mood: 'okay', createdAt: now, updatedAt: now },
+        { onStored },
+      );
+      await vi.waitFor(() => expect(cloudStorageService.uploadToAll).toHaveBeenCalled());
+      expect(onStored).toHaveBeenCalledTimes(1);
+      while (pending.length) {
+        pending.shift()!();
+        await new Promise((r) => setTimeout(r, 0));
+      }
+      await saving;
+    } finally {
+      service.isOnline = wasOnline;
+      vi.mocked(cloudStorageService.getPrimaryProvider).mockReturnValue(null);
+    }
   });
 });

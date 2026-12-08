@@ -21,6 +21,7 @@ import { dismissOpenLayer } from "@/utils/dismissOpenLayer";
 import { DiscardChangesDialog } from "@/components/editor/DiscardChangesDialog";
 import { FloatingSaveButton } from "@/components/editor/FloatingSaveButton";
 import { useFloatingSave } from "@/hooks/useFloatingSave";
+import { editableSignature, sameEditableContent } from "@/utils/editableContent";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -70,8 +71,13 @@ export const NoteCard = ({ note, allTags = [], onSave, onDelete, onCancel, isEdi
   const draftContent = useMemo<EditorDraftContent>(() => ({ title, body, tags }), [title, body, tags]);
   // What the editor shows when it opens: the note as it was then, and its
   // version. An untouched editor follows newer versions (e.g. from sync); once
-  // edited it keeps this version, so a newer one is never saved over.
-  const [base, setBase] = useState(() => ({ note, version: note ? note.updatedAt.getTime() : null as number | null }));
+  // edited it keeps this one, so a newer one whose writing differs is never
+  // saved over. `signature` is set when a kept draft brings its own base.
+  const [base, setBase] = useState(() => ({
+    note,
+    version: note ? note.updatedAt.getTime() : null as number | null,
+    signature: null as string | null,
+  }));
   // A new note counts once it holds text, so an untouched one is never stored.
   const isDirty = base.note
     ? title !== (base.note.title || "") || body !== (base.note.body || "") || !sameStringArrays(tags, base.note.tags || [])
@@ -87,14 +93,22 @@ export const NoteCard = ({ note, allTags = [], onSave, onDelete, onCancel, isEdi
     setTitle(kept.content.title ?? "");
     setBody(kept.content.body ?? "");
     setTags(kept.content.tags ?? []);
-    setBase(prev => ({ ...prev, version: kept.baseVersion }));
+    // A draft that does not know its base ('') counts any newer version as changed.
+    setBase(prev => ({ ...prev, version: kept.baseVersion, signature: kept.baseSignature ?? '' }));
     toast({ title: t('editor.draftRestored'), description: t('editor.draftRestoredDesc') });
   };
+
+  // Only worked out while editing, for the draft.
+  const baseSignature = useMemo(
+    () => (isEditMode && base.note ? base.signature ?? editableSignature(base.note) : null),
+    [isEditMode, base],
+  );
 
   const draft = useEditorDraft({
     kind: 'note',
     entryId: note?.id ?? null,
     baseVersion: base.version,
+    baseSignature,
     active: isEditMode,
     dirty: isDirty,
     content: draftContent,
@@ -132,15 +146,22 @@ export const NoteCard = ({ note, allTags = [], onSave, onDelete, onCancel, isEdi
   }, []);
 
   // Sync state when the note prop updates (e.g. after cloud sync), but never
-  // over the user's edits.
+  // over the user's edits. A note whose writing is unchanged (a reload) leaves
+  // the fields be.
   useEffect(() => {
-    if (note && (!isEditMode || !isDirty)) {
-      setBase({ note, version: note.updatedAt.getTime() });
-      setTitle(note.title || "");
-      setBody(note.body || "");
-      setTags(note.tags || []);
+    if (!note || (isEditMode && isDirty)) return;
+    const version = note.updatedAt.getTime();
+    const rebase = (prev: typeof base) =>
+      prev.note === note && prev.version === version && prev.signature === null ? prev : { note, version, signature: null };
+    if (!isDirty && base.note && (base.note === note || sameEditableContent(base.note, note))) {
+      if (version !== base.version) setBase(rebase);
+      return;
     }
-  }, [note, isDirty, isEditMode]);
+    setBase(rebase);
+    setTitle(note.title || "");
+    setBody(note.body || "");
+    setTags(note.tags || []);
+  }, [note, isDirty, isEditMode, base]);
 
   // Opened from outside, to bring back unsaved content.
   useEffect(() => {
@@ -221,9 +242,11 @@ export const NoteCard = ({ note, allTags = [], onSave, onDelete, onCancel, isEdi
       });
       return;
     }
-    // Changed elsewhere since this edit began: the edit is saved as a separate
-    // note, so neither version is lost.
-    const savesAsCopy = !!note && base.version !== null && note.updatedAt.getTime() !== base.version;
+    // The writing was changed elsewhere since this edit began: the edit is
+    // saved as a separate note, so neither version is lost. A newer version
+    // with the same writing is saved over.
+    const savesAsCopy = !!note && !!base.note && base.version !== null && note.updatedAt.getTime() !== base.version &&
+      (base.signature !== null ? editableSignature(note) !== base.signature : !sameEditableContent(note, base.note));
     const saveResult = onSave({
       ...(note?.id && !savesAsCopy && { id: note.id }),
       title,

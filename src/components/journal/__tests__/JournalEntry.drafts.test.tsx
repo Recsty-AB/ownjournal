@@ -3,8 +3,10 @@
  * while typing, and Cancel asks before throwing typed text away.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Profiler } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { JournalEntry, type JournalEntryData } from '../JournalEntry';
+import { editableSignature } from '@/utils/editableContent';
 
 const toast = vi.hoisted(() => vi.fn());
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast }) }));
@@ -127,7 +129,7 @@ describe('JournalEntry leaving the editor', () => {
 
     await waitFor(() =>
       expect(store.saveEditorDraft).toHaveBeenCalledWith(
-        'journal', 'e1', VERSION, expect.objectContaining({ body: 'Do not lose this.' }), null, false,
+        'journal', 'e1', VERSION, expect.objectContaining({ body: 'Do not lose this.' }), null, false, editableSignature(entry()),
       ),
     );
     expect(store.deleteEditorDraft).not.toHaveBeenCalled();
@@ -143,7 +145,7 @@ describe('JournalEntry drafts', () => {
     expect(store.saveEditorDraft).not.toHaveBeenCalled();
     await waitFor(() =>
       expect(store.saveEditorDraft).toHaveBeenCalledWith(
-        'journal', null, null, expect.objectContaining({ body: 'Half a thought' }), null, false,
+        'journal', null, null, expect.objectContaining({ body: 'Half a thought' }), null, false, null,
       ),
     );
   });
@@ -160,7 +162,7 @@ describe('JournalEntry drafts', () => {
     Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
 
     expect(store.saveEditorDraft).toHaveBeenCalledWith(
-      'journal', null, null, expect.objectContaining({ body: 'Switching apps' }), null, false,
+      'journal', null, null, expect.objectContaining({ body: 'Switching apps' }), null, false, null,
     );
   });
 
@@ -171,7 +173,7 @@ describe('JournalEntry drafts', () => {
     unmount();
 
     expect(store.saveEditorDraft).toHaveBeenCalledWith(
-      'journal', null, null, expect.objectContaining({ body: 'Tab switched' }), null, false,
+      'journal', null, null, expect.objectContaining({ body: 'Tab switched' }), null, false, null,
     );
   });
 
@@ -271,7 +273,7 @@ describe('JournalEntry with a newer version from elsewhere', () => {
 
   it('saves a kept draft of an entry changed since as a separate entry', async () => {
     store.loadEditorDraft.mockResolvedValueOnce({
-      kind: 'journal', entryId: 'e1', baseVersion: VERSION, savedAt: 1,
+      kind: 'journal', entryId: 'e1', baseVersion: VERSION, baseSignature: editableSignature(entry()), savedAt: 1,
       content: { title: 'Monday', body: 'Phone draft before the app was killed.', tags: [] },
     });
     const onSave = vi.fn(async (_entry: object) => true);
@@ -296,6 +298,90 @@ describe('JournalEntry with a newer version from elsewhere', () => {
     back();
 
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ id: 'e1', body: 'Phone draft.' }));
+  });
+});
+
+describe('JournalEntry with a newer version whose writing is unchanged', () => {
+  const bumped = (overrides: Partial<JournalEntryData> = {}) =>
+    entry({ updatedAt: new Date('2026-12-02T09:00:00Z'), ...overrides });
+
+  it('saves the edit over the newer version (e.g. after an analysis)', async () => {
+    const onSave = vi.fn(async (_entry: object) => true);
+    const { rerender } = render(<JournalEntry entry={entry()} onSave={onSave} />);
+    fireEvent.click(screen.getByRole('button', { name: 'journal.editEntry' }));
+    await settle();
+    type('Edited while it was analysed.');
+    rerender(<JournalEntry entry={bumped()} onSave={onSave} />);
+
+    back();
+
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ id: 'e1', body: 'Edited while it was analysed.' }));
+    await act(async () => {});
+    expect(toast).not.toHaveBeenCalledWith(expect.objectContaining({ title: 'editor.savedAsCopy' }));
+  });
+
+  it('keeps a dream reflection stored while the dream was being edited', async () => {
+    const dream = (overrides: Partial<JournalEntryData> = {}) =>
+      entry({ type: 'dream', dream: { feelings: ['awe'] }, ...overrides });
+    const reflection = {
+      version: 1, createdAt: '2026-12-02T09:00:00Z', contentHash: 'h', summary: 'S', themes: [],
+      images: [], wakingLinks: [], questions: [], coded: {}, care: 'none',
+    } as unknown as JournalEntryData['dreamReflection'];
+    const onSave = vi.fn(async (_entry: object) => true);
+    const { rerender } = render(<JournalEntry entry={dream()} onSave={onSave} />);
+    fireEvent.click(screen.getByRole('button', { name: 'journal.editEntry' }));
+    await settle();
+    fireEvent.change(screen.getByPlaceholderText('dream.editor.placeholder'), { target: { value: 'A longer dream.' } });
+    rerender(<JournalEntry entry={dream({ dreamReflection: reflection, updatedAt: new Date('2026-12-02T09:00:00Z') })} onSave={onSave} />);
+
+    back();
+
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ id: 'e1', body: 'A longer dream.', dreamReflection: reflection }));
+  });
+
+  it('saves a kept draft over its entry when only the app changed the entry since', async () => {
+    store.loadEditorDraft.mockResolvedValueOnce({
+      kind: 'journal', entryId: 'e1', baseVersion: VERSION, baseSignature: editableSignature(entry()), savedAt: 1,
+      content: { title: 'Monday', body: 'Phone draft.', tags: [] },
+    });
+    const onSave = vi.fn(async (_entry: object) => true);
+    render(<JournalEntry entry={bumped()} onSave={onSave} openEditor />);
+    await waitFor(() => expect(body()).toHaveValue('Phone draft.'));
+
+    back();
+
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ id: 'e1', body: 'Phone draft.' }));
+  });
+
+  it('keeps the base fingerprint with the draft of an edit', async () => {
+    render(<JournalEntry entry={entry()} onSave={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'journal.editEntry' }));
+    await settle();
+    type('Typed.');
+    await draftWritten('Typed.');
+
+    expect(store.saveEditorDraft).toHaveBeenLastCalledWith(
+      'journal', 'e1', VERSION, expect.objectContaining({ body: 'Typed.' }), null, false, editableSignature(entry()),
+    );
+  });
+});
+
+describe('JournalEntry after a reload', () => {
+  it('renders once when the entry comes back unchanged', async () => {
+    const commits = vi.fn();
+    const view = (e: JournalEntryData) => (
+      <Profiler id="entry" onRender={commits}>
+        <JournalEntry entry={e} onSave={vi.fn()} />
+      </Profiler>
+    );
+    const { rerender } = render(view(entry()));
+    await settle();
+    commits.mockClear();
+
+    rerender(view(entry()));
+    await settle();
+
+    expect(commits).toHaveBeenCalledTimes(1);
   });
 });
 

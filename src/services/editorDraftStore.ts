@@ -37,6 +37,13 @@ export interface EditorDraft {
    * entry has changed since, the draft is not saved over it.
    */
   baseVersion: number | null;
+  /**
+   * A fingerprint of what the user had written in the entry when editing
+   * began (see editableSignature), null for a new entry or when not known. A
+   * newer version whose writing is unchanged (only a reflection or analysis
+   * was added) is not a reason to keep the draft apart.
+   */
+  baseSignature: string | null;
   content: EditorDraftContent;
   savedAt: number;
 }
@@ -47,10 +54,16 @@ interface StoredDraft {
   entryId: string | null;
   baseVersion?: number | null;
   savedAt: number;
-  /** Encrypted journal: base64 ciphertext and iv. Otherwise the content itself. */
+  /** Encrypted journal: base64 ciphertext and iv of the payload. Otherwise the payload itself. */
   ciphertext?: string;
   iv?: string;
   content?: EditorDraftContent;
+  baseSignature?: string | null;
+}
+
+interface DraftPayload {
+  content: EditorDraftContent;
+  baseSignature: string | null;
 }
 
 const KEY_PREFIX = 'editorDraft:';
@@ -77,15 +90,24 @@ async function readAllRaw(): Promise<StoredDraft[]> {
 
 const writeRaw = (record: StoredDraft) => withStore('readwrite', (s) => s.put(record));
 
-async function encryptContent(content: EditorDraftContent, key: CryptoKey) {
-  const { encrypted, iv } = await encryptData(JSON.stringify(content), key);
+async function encryptPayload(payload: DraftPayload, key: CryptoKey) {
+  const { encrypted, iv } = await encryptData(JSON.stringify(payload), key);
   return { ciphertext: arrayBufferToBase64(encrypted), iv: arrayBufferToBase64(iv) };
 }
 
-async function decryptContent(record: StoredDraft, key: CryptoKey): Promise<EditorDraftContent> {
+async function decryptPayload(record: StoredDraft, key: CryptoKey): Promise<DraftPayload> {
   const text = await decryptData(base64ToArrayBuffer(record.ciphertext!), key, base64ToArrayBuffer(record.iv!));
-  return JSON.parse(text);
+  const parsed = JSON.parse(text);
+  // Drafts written before the fingerprint was kept hold the content alone.
+  return parsed && typeof parsed.content === 'object' && parsed.content !== null
+    ? { content: parsed.content, baseSignature: parsed.baseSignature ?? null }
+    : { content: parsed, baseSignature: null };
 }
+
+const plainPayload = (record: StoredDraft): DraftPayload => ({
+  content: record.content!,
+  baseSignature: record.baseSignature ?? null,
+});
 
 const isEncrypted = (record: StoredDraft) => typeof record.ciphertext === 'string' && typeof record.iv === 'string';
 
@@ -100,6 +122,7 @@ export async function saveEditorDraft(
   content: EditorDraftContent,
   key: CryptoKey | null,
   e2e: boolean,
+  baseSignature: string | null = null,
 ): Promise<boolean> {
   // Never stored unencrypted in an encrypted journal, and never outside the
   // signed-in user's own database.
@@ -107,7 +130,8 @@ export async function saveEditorDraft(
   if ((e2e && !key) || !userId) return false;
   try {
     const base = { key: editorDraftKey(kind, entryId), kind, entryId, baseVersion, savedAt: Date.now() };
-    const record = e2e ? { ...base, ...(await encryptContent(content, key!)) } : { ...base, content };
+    const payload: DraftPayload = { content, baseSignature };
+    const record = e2e ? { ...base, ...(await encryptPayload(payload, key!)) } : { ...base, ...payload };
     // Signed out (or switched user) while encrypting: not written anywhere.
     if (getCurrentUserId() !== userId) return false;
     await writeRaw(record);
@@ -123,20 +147,28 @@ export async function saveEditorDraft(
  */
 async function readRecord(record: StoredDraft, key: CryptoKey | null, e2e: boolean): Promise<EditorDraft | undefined> {
   try {
-    let content: EditorDraftContent;
+    let payload: DraftPayload;
     if (isEncrypted(record)) {
       if (!key) return undefined;
-      content = await decryptContent(record, key);
+      payload = await decryptPayload(record, key);
     } else {
-      content = record.content!;
+      payload = plainPayload(record);
       // Left in the clear from before the journal was encrypted: encrypted
       // where it lies now that the key is there.
-      if (e2e && key) {
-        await writeRaw({ ...recordBase(record), ...(await encryptContent(content, key)) });
+      if (e2e && key && payload.content) {
+        await writeRaw({ ...recordBase(record), ...(await encryptPayload(payload, key)) });
       }
     }
+    const { content, baseSignature } = payload;
     if (!content || typeof content.body !== 'string') return undefined;
-    return { kind: record.kind, entryId: record.entryId, baseVersion: record.baseVersion ?? null, content, savedAt: record.savedAt };
+    return {
+      kind: record.kind,
+      entryId: record.entryId,
+      baseVersion: record.baseVersion ?? null,
+      baseSignature,
+      content,
+      savedAt: record.savedAt,
+    };
   } catch {
     return undefined;
   }
@@ -244,9 +276,9 @@ export async function convertEditorDrafts(key: CryptoKey, toEncrypted: boolean):
     for (const record of await readAllRaw()) {
       const base = recordBase(record);
       if (toEncrypted && !isEncrypted(record) && record.content) {
-        await writeRaw({ ...base, ...(await encryptContent(record.content, key)) });
+        await writeRaw({ ...base, ...(await encryptPayload(plainPayload(record), key)) });
       } else if (!toEncrypted && isEncrypted(record)) {
-        await writeRaw({ ...base, content: await decryptContent(record, key) });
+        await writeRaw({ ...base, ...(await decryptPayload(record, key)) });
       }
     }
   } catch {
@@ -270,8 +302,8 @@ export async function reEncryptEditorDrafts(oldKey: CryptoKey, newKey: CryptoKey
   for (const record of records) {
     if (!isEncrypted(record)) continue;
     try {
-      const content = await decryptContent(record, oldKey);
-      await writeRaw({ ...recordBase(record), ...(await encryptContent(content, newKey)) });
+      const payload = await decryptPayload(record, oldKey);
+      await writeRaw({ ...recordBase(record), ...(await encryptPayload(payload, newKey)) });
     } catch {
       // Not readable with the old key either: left as it is.
     }

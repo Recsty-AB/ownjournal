@@ -22,6 +22,8 @@ interface UseEditorDraftOptions {
   entryId: string | null;
   /** The entry's updatedAt (ms) that the edit started from; null for a new entry. */
   baseVersion: number | null;
+  /** Fingerprint of the entry's writing that the edit started from; null for a new entry. */
+  baseSignature: string | null;
   /** The editor is open. */
   active: boolean;
   /** The content differs from what the editor opened with (for a new entry: holds something). */
@@ -33,8 +35,13 @@ interface UseEditorDraftOptions {
   disabled?: boolean;
 }
 
-const storeDraft = (kind: DraftKind, entryId: string | null, baseVersion: number | null, content: EditorDraftContent) =>
-  saveEditorDraft(kind, entryId, baseVersion, content, storageServiceV2.getMasterKey(), isE2EEnabled());
+interface DraftBase {
+  baseVersion: number | null;
+  baseSignature: string | null;
+}
+
+const storeDraft = (kind: DraftKind, entryId: string | null, base: DraftBase, content: EditorDraftContent) =>
+  saveEditorDraft(kind, entryId, base.baseVersion, content, storageServiceV2.getMasterKey(), isE2EEnabled(), base.baseSignature);
 
 /**
  * Keeps an editor's unsaved content as a local draft while the user types
@@ -44,10 +51,10 @@ const storeDraft = (kind: DraftKind, entryId: string | null, baseVersion: number
  * draft goes once the edit is saved or discarded. A draft the editor did not
  * load or write is never deleted or overwritten by it.
  */
-export function useEditorDraft({ kind, entryId, baseVersion, active, dirty, content, onRestore, disabled = false }: UseEditorDraftOptions) {
+export function useEditorDraft({ kind, entryId, baseVersion, baseSignature, active, dirty, content, onRestore, disabled = false }: UseEditorDraftOptions) {
   const enabled = active && !disabled;
-  const latest = useRef({ kind, entryId, baseVersion, content, dirty, enabled });
-  latest.current = { kind, entryId, baseVersion, content, dirty, enabled };
+  const latest = useRef({ kind, entryId, base: { baseVersion, baseSignature }, content, dirty, enabled });
+  latest.current = { kind, entryId, base: { baseVersion, baseSignature }, content, dirty, enabled };
   const onRestoreRef = useRef(onRestore);
   onRestoreRef.current = onRestore;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -65,11 +72,11 @@ export function useEditorDraft({ kind, entryId, baseVersion, active, dirty, cont
 
   const flush = useCallback(() => {
     cancelPending();
-    const { kind, entryId, baseVersion, content, dirty, enabled } = latest.current;
+    const { kind, entryId, base, content, dirty, enabled } = latest.current;
     if (!enabled || !checked.current) return;
     if (dirty) {
       owned.current = true;
-      void storeDraft(kind, entryId, baseVersion, content);
+      void storeDraft(kind, entryId, base, content);
     } else if (owned.current) {
       owned.current = false;
       void deleteEditorDraft(kind, entryId);
@@ -135,7 +142,8 @@ export function useEditorDraft({ kind, entryId, baseVersion, active, dirty, cont
 
   /**
    * Call when the editor hands its content to onSave. The draft goes once the
-   * save succeeds (unless typed into again since); if it fails, the content
+   * save resolves, which it does as soon as the entry is stored on this device
+   * (unless typed into again since); if it fails, the content
    * is kept as a draft, offered again the next time this editor opens.
    */
   const settleSave = useCallback(
@@ -144,12 +152,12 @@ export function useEditorDraft({ kind, entryId, baseVersion, active, dirty, cont
       const wasOwned = owned.current;
       owned.current = false;
       if (disabled) return;
-      const { kind, entryId, baseVersion } = latest.current;
+      const { kind, entryId, base } = latest.current;
       const startedAt = Date.now();
       void Promise.resolve(result)
         .catch(() => false)
         .then((ok) => {
-          if (ok === false) void storeDraft(kind, entryId, baseVersion, savedContent);
+          if (ok === false) void storeDraft(kind, entryId, base, savedContent);
           else if (wasOwned) void deleteEditorDraft(kind, entryId, startedAt);
         });
     },

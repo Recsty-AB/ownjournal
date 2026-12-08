@@ -24,6 +24,7 @@ vi.mock('@/utils/encryption', () => ({
 }));
 
 import { setCurrentUserId } from '@/utils/userScope';
+import { openDB } from '@/utils/pwa';
 import {
   convertEditorDrafts,
   deleteAllEditorDrafts,
@@ -161,8 +162,48 @@ describe('editorDraftStore', () => {
 
     await reEncryptEditorDrafts(OLD, NEW);
 
-    expect(vi.mocked(encryptData)).toHaveBeenCalledWith(JSON.stringify(CONTENT), NEW);
+    expect(vi.mocked(encryptData)).toHaveBeenCalledWith(JSON.stringify({ content: CONTENT, baseSignature: null }), NEW);
     expect(await loadEditorDraft('journal', 'e1', NEW, true)).toEqual(expect.objectContaining({ content: CONTENT }));
+  });
+
+  it('keeps the fingerprint of the edit’s base inside the encrypted draft', async () => {
+    await saveEditorDraft('journal', 'e1', 100, CONTENT, KEY, true, 'sig-1');
+
+    const [record] = await rawRecords();
+    expect(JSON.stringify(record)).not.toContain('sig-1');
+    expect(await loadEditorDraft('journal', 'e1', KEY, true)).toEqual(
+      expect.objectContaining({ baseVersion: 100, baseSignature: 'sig-1', content: CONTENT }),
+    );
+  });
+
+  it('keeps the fingerprint through a change of key or of encryption mode', async () => {
+    const OLD = 'old-key' as unknown as CryptoKey;
+    await saveEditorDraft('journal', 'e1', 100, CONTENT, OLD, true, 'sig-1');
+    await reEncryptEditorDrafts(OLD, KEY);
+    await convertEditorDrafts(KEY, false);
+    expect(await loadEditorDraft('journal', 'e1', null, false)).toEqual(expect.objectContaining({ baseSignature: 'sig-1' }));
+
+    await convertEditorDrafts(KEY, true);
+    expect(await loadEditorDraft('journal', 'e1', KEY, true)).toEqual(expect.objectContaining({ baseSignature: 'sig-1' }));
+  });
+
+  it('reads a draft stored before the fingerprint was kept', async () => {
+    const { encryptData } = await import('@/utils/encryption');
+    const { encrypted, iv } = await encryptData(JSON.stringify(CONTENT), KEY);
+    const db = await openDB();
+    await new Promise((resolve, reject) => {
+      const request = db.transaction(['settings'], 'readwrite').objectStore('settings').put({
+        key: 'editorDraft:journal:e1', kind: 'journal', entryId: 'e1', baseVersion: 100, savedAt: 1,
+        ciphertext: Buffer.from(new Uint8Array(encrypted)).toString('base64'),
+        iv: Buffer.from(new Uint8Array(iv)).toString('base64'),
+      });
+      request.onsuccess = resolve;
+      request.onerror = reject;
+    });
+
+    expect(await loadEditorDraft('journal', 'e1', KEY, true)).toEqual(
+      expect.objectContaining({ baseSignature: null, content: CONTENT }),
+    );
   });
 
   it('loads one editor’s draft with the version it was written against', async () => {

@@ -3886,8 +3886,10 @@ class StorageServiceV2 {
    * Phase 4: Adds version vector for conflict detection
    * Phase 5: Adds mutation locking to prevent concurrent modifications
    * Now supports Simple mode (no encryption)
+   * `onStored` is called once the entry is stored on this device, before the
+   * cloud upload that follows.
    */
-  async saveEntry(entry: JournalEntryData): Promise<void> {
+  async saveEntry(entry: JournalEntryData, options: { onStored?: () => void } = {}): Promise<void> {
     const e2eMode = isE2EEnabled();
     
     // E2E mode - requires master key
@@ -3999,6 +4001,9 @@ class StorageServiceV2 {
 
       // Save to IndexedDB cache
       await saveToIndexedDB('entries', encryptedEntry);
+      // Stored on this device; what follows (the operation log, the entry
+      // itself) goes to the cloud when online.
+      options.onStored?.();
 
       // Phase 2: Always log as 'update' - simpler and safer across devices
       // The operation log will show the full history anyway
