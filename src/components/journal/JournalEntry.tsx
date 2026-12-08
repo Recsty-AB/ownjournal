@@ -1,4 +1,4 @@
-import { useState, useEffect, memo } from "react";
+import { useState, useEffect, useMemo, useRef, memo } from "react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -44,6 +44,11 @@ import {
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle, DrawerFooter, DrawerClose } from "@/components/ui/drawer";
 import { ToastAction } from "@/components/ui/toast";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { sameStringArrays, useEditorDraft } from "@/hooks/useEditorDraft";
+import type { EditorDraftContent } from "@/services/editorDraftStore";
+import { DiscardChangesDialog } from "@/components/editor/DiscardChangesDialog";
+import { FloatingSaveButton } from "@/components/editor/FloatingSaveButton";
+import { useFloatingSave } from "@/hooks/useFloatingSave";
 
 export interface JournalEntryData {
   id: string;
@@ -69,7 +74,8 @@ export interface JournalEntryData {
 
 interface JournalEntryProps {
   entry?: JournalEntryData;
-  onSave: (entry: Omit<JournalEntryData, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }) => void;
+  /** May resolve to false when the save failed; the edit is then kept as a draft. */
+  onSave: (entry: Omit<JournalEntryData, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }) => void | Promise<boolean>;
   onDelete?: (id: string) => void;
   onCancel?: () => void;
   isEditing?: boolean;
@@ -86,11 +92,13 @@ interface JournalEntryProps {
   startAsDream?: boolean;
   /** Stores the dreamer's own thoughts with this dream without leaving view mode. */
   onSaveDreamThoughts?: (entry: JournalEntryData, thoughts: string) => Promise<void>;
+  /** Unsaved content from an earlier session: opens the editor with it. */
+  restoreDraft?: EditorDraftContent | null;
 }
 
 const PREDEFINED_ACTIVITY_KEYS = PREDEFINED_ACTIVITIES.map(a => a.key);
 
-const JournalEntryInner = ({ entry, onSave, onDelete, onCancel, isEditing = false, onEditingChange, allEntries = [], isPro = false, isDemo = false, editingEntryId, onEditStart, onEditEnd, onSaveReflection, onSaveDreamThoughts, startAsDream = false }: JournalEntryProps) => {
+const JournalEntryInner = ({ entry, onSave, onDelete, onCancel, isEditing = false, onEditingChange, allEntries = [], isPro = false, isDemo = false, editingEntryId, onEditStart, onEditEnd, onSaveReflection, onSaveDreamThoughts, startAsDream = false, restoreDraft = null }: JournalEntryProps) => {
   const [isEditMode, setIsEditMode] = useState(isEditing);
   const [title, setTitle] = useState(entry?.title || "");
   const [body, setBody] = useState(entry?.body || "");
@@ -116,8 +124,44 @@ const JournalEntryInner = ({ entry, onSave, onDelete, onCancel, isEditing = fals
   const [isCompressing, setIsCompressing] = useState(false);
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
+  const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
   const { toast } = useToast();
   const { t, i18n } = useTranslation();
+
+  const draftContent = useMemo<EditorDraftContent>(() => ({
+    title, body, tags, mood, activities, images,
+    date: selectedDate.toISOString(),
+    isDream,
+    dream: dreamDetails,
+  }), [title, body, tags, mood, activities, images, selectedDate, isDream, dreamDetails]);
+
+  // Unsaved changes. A new entry counts once it holds text or a picture, so an
+  // untouched one never turns into an empty entry.
+  const isDirty = useMemo(() => {
+    if (!entry) return title.trim() !== '' || body.trim() !== '' || images.length > 0;
+    return title !== (entry.title || '') ||
+      body !== (entry.body || '') ||
+      !sameStringArrays(tags, entry.tags || []) ||
+      !sameStringArrays(images, entry.images || []) ||
+      selectedDate.toISOString().split('T')[0] !== (entry.date || new Date()).toISOString().split('T')[0] ||
+      isDream !== (entry.type === 'dream') ||
+      (!isDream && (mood !== (entry.mood || 'okay') || !sameStringArrays(activities, entry.activities || []))) ||
+      (isDream && JSON.stringify(dreamDetails) !== JSON.stringify(entry.dream ?? { feelings: [] }));
+  }, [entry, title, body, tags, images, selectedDate, isDream, mood, activities, dreamDetails]);
+
+  const editorRef = useRef<HTMLDivElement>(null);
+  const saveBarRef = useRef<HTMLDivElement>(null);
+  const showFloatingSave = useFloatingSave(editorRef, saveBarRef, isEditMode);
+
+  const draft = useEditorDraft({
+    kind: 'journal',
+    entryId: entry?.id ?? null,
+    active: isEditMode,
+    dirty: isDirty,
+    content: draftContent,
+    disabled: isDemo,
+  });
+
 
 
   // Check if another entry is being edited
@@ -151,6 +195,27 @@ const JournalEntryInner = ({ entry, onSave, onDelete, onCancel, isEditing = fals
     }
   }, [entry?.id, entry?.body, entry?.updatedAt, entry?.type, isEditMode]);
 
+  // Open with unsaved content kept from an earlier session. Declared after the
+  // sync above so the draft wins when both run at once.
+  useEffect(() => {
+    if (!restoreDraft) return;
+    setTitle(restoreDraft.title ?? "");
+    setBody(restoreDraft.body ?? "");
+    setTags(restoreDraft.tags ?? []);
+    if (restoreDraft.mood) setMood(restoreDraft.mood);
+    setActivities(restoreDraft.activities ?? []);
+    setImages(restoreDraft.images ?? []);
+    if (restoreDraft.date) setSelectedDate(new Date(restoreDraft.date));
+    setIsDream(!!restoreDraft.isDream);
+    setDreamDetails(restoreDraft.dream ?? { feelings: [] });
+    if (!isEditMode) {
+      setIsEditMode(true);
+      onEditStart?.();
+      onEditingChange?.(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [restoreDraft]);
+
   const toggleDream = () => {
     const next = !isDream;
     setIsDream(next);
@@ -173,18 +238,20 @@ const JournalEntryInner = ({ entry, onSave, onDelete, onCancel, isEditing = fals
     if (!isEditMode) setActivityDrawerOpen(false);
   }, [isEditMode]);
 
-  // Close edit mode when global back is triggered
+  // Leaving the editor (Android back, the header's back arrow, switching
+  // views) keeps the edit: it is saved as if Save were pressed. If it cannot be
+  // saved yet (e.g. no text), the editor stays open and says why.
+  const leaveRef = useRef<() => void>(() => {});
+  leaveRef.current = () => {
+    if (!isEditMode) return;
+    if (isDirty) handleSave();
+    else closeEditor();
+  };
   useEffect(() => {
-    const onBack = () => {
-      if (isEditMode && entry) {
-        setIsEditMode(false);
-        onEditEnd?.();
-        onEditingChange?.(false);
-      }
-    };
-    window.addEventListener('app:back', onBack as EventListener);
-    return () => window.removeEventListener('app:back', onBack as EventListener);
-  }, [isEditMode, entry, onEditingChange, onEditEnd]);
+    const onBack = () => leaveRef.current();
+    window.addEventListener('app:back', onBack);
+    return () => window.removeEventListener('app:back', onBack);
+  }, []);
 
  const handleSave = () => {
     // Fold #tags typed inline in the body into the entry's tags
@@ -210,7 +277,7 @@ const JournalEntryInner = ({ entry, onSave, onDelete, onCancel, isEditing = fals
       return;
     }
 
-    onSave({
+    const saveResult = onSave({
       ...(entry?.id && { id: entry.id }), // Pass existing ID if editing
       date: selectedDate,
       title,
@@ -229,17 +296,26 @@ const JournalEntryInner = ({ entry, onSave, onDelete, onCancel, isEditing = fals
         ...(entry?.dreamReflection && { dreamReflection: entry.dreamReflection }),
       }),
     });
+    draft.settleSave(saveResult, { ...draftContent, tags: finalTags });
     setTags(finalTags);
     setIsEditMode(false);
     onEditEnd?.();
     onEditingChange?.(false);
   };
 
-  const handleCancel = () => {
+  // Closes without saving and drops the draft.
+  const closeEditor = () => {
+    draft.discard();
+    setConfirmDiscardOpen(false);
     setIsEditMode(false);
     onEditEnd?.();
     onEditingChange?.(false);
     onCancel?.();
+  };
+
+  const handleCancel = () => {
+    if (isDirty) setConfirmDiscardOpen(true);
+    else closeEditor();
   };
 
   const compressImage = (file: File): Promise<string> => {
@@ -803,7 +879,7 @@ const JournalEntryInner = ({ entry, onSave, onDelete, onCancel, isEditing = fals
   }
 
   return (
-    <Card className="max-w-full overflow-hidden rounded-2xl border-border bg-card p-5 shadow-medium sm:p-8">
+    <Card ref={editorRef} className="max-w-full overflow-hidden rounded-2xl border-border bg-card p-5 shadow-medium sm:p-8">
       <div className="space-y-6 min-w-0">
         <div className="flex flex-wrap items-center gap-3 text-sm xl:text-base text-muted-foreground mb-4">
           <Calendar className="w-4 h-4 xl:w-5 xl:h-5 flex-shrink-0" />
@@ -1171,7 +1247,7 @@ const JournalEntryInner = ({ entry, onSave, onDelete, onCancel, isEditing = fals
           </div>
         </div>
 
-        <div className="flex gap-3 pt-4 border-t border-border">
+        <div ref={saveBarRef} className="flex gap-3 pt-4 border-t border-border">
           <Button onClick={handleSave} className="rounded-full px-5 bg-gradient-primary shadow-glow xl:h-11 xl:text-base">
             <Save className="w-4 h-4 xl:w-5 xl:h-5 mr-2" />
             {t('journalEntry.saveEntry')}
@@ -1188,6 +1264,13 @@ const JournalEntryInner = ({ entry, onSave, onDelete, onCancel, isEditing = fals
         </div>
       </div>
       <DreamGuide open={dreamGuideOpen} onOpenChange={setDreamGuideOpen} isPro={isPro} />
+      <DiscardChangesDialog open={confirmDiscardOpen} onOpenChange={setConfirmDiscardOpen} onDiscard={closeEditor} />
+      {showFloatingSave && (
+        <FloatingSaveButton onSave={handleSave}>
+          <Save aria-hidden="true" className="w-4 h-4 mr-2" />
+          {t('journalEntry.saveEntry')}
+        </FloatingSaveButton>
+      )}
     </Card>
   );
 };
@@ -1201,5 +1284,6 @@ export const JournalEntry = memo(JournalEntryInner, (prev, next) => {
   if (prev.isPro !== next.isPro) return false;
   if (prev.isDemo !== next.isDemo) return false;
   if (prev.allEntries !== next.allEntries) return false;
+  if (prev.restoreDraft !== next.restoreDraft) return false;
   return true;
 });

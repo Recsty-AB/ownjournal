@@ -86,7 +86,13 @@
     "placeholder": "寫下您的日記…使用 Markdown 格式化：\n\n# 標題\n**粗體** *斜體*\n- 項目符號",
     "markdownSupport": "支援：**粗體**、*斜體*、# 標題、- 列表",
     "noContentPreview": "*沒有可預覽的內容*",
-    "inlineTagHint": "在文字中輸入 # 即可新增標籤"
+    "inlineTagHint": "在文字中輸入 # 即可新增標籤",
+    "discardTitle": "要捨棄變更嗎？",
+    "discardDesc": "尚未儲存的變更都會遺失。",
+    "discard": "捨棄",
+    "keepEditing": "繼續編輯",
+    "draftRestored": "已找回尚未儲存的內容",
+    "draftRestoredDesc": "您寫到一半的文字已回到編輯器中，但尚未儲存。"
   },
   "import": {
     "invalidFormat": "匯入檔案格式無效",

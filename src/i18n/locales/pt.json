@@ -92,7 +92,13 @@
     "placeholder": "Escreva a sua entrada no diário… Use markdown para formatar:\n\n# Título\n**negrito** *itálico*\n- item de lista",
     "markdownSupport": "Suporta: **negrito**, *itálico*, # títulos, - listas",
     "noContentPreview": "*Sem conteúdo para pré-visualizar*",
-    "inlineTagHint": "Escreva # no texto para adicionar tags"
+    "inlineTagHint": "Escreva # no texto para adicionar tags",
+    "discardTitle": "Descartar alterações?",
+    "discardDesc": "As alterações que ainda não guardou vão perder-se.",
+    "discard": "Descartar",
+    "keepEditing": "Continuar a editar",
+    "draftRestored": "Texto não guardado recuperado",
+    "draftRestoredDesc": "O que estava a escrever está de novo no editor. Ainda não foi guardado."
   },
   "import": {
     "invalidFormat": "Formato de ficheiro de importação inválido",

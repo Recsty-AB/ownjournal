@@ -89,7 +89,13 @@
     "placeholder": "Schreiben Sie Ihren Tagebucheintrag… Verwenden Sie Markdown für Formatierung:\n\n# Überschrift\n**fett** *kursiv*\n- Aufzählung",
     "markdownSupport": "Unterstützt: **fett**, *kursiv*, # Überschriften, - Listen",
     "noContentPreview": "*Kein Inhalt für Vorschau*",
-    "inlineTagHint": "Geben Sie # im Text ein, um Tags hinzuzufügen"
+    "inlineTagHint": "Geben Sie # im Text ein, um Tags hinzuzufügen",
+    "discardTitle": "Änderungen verwerfen?",
+    "discardDesc": "Ihre nicht gespeicherten Änderungen gehen verloren.",
+    "discard": "Verwerfen",
+    "keepEditing": "Weiter bearbeiten",
+    "draftRestored": "Ihr Text wurde wiederhergestellt",
+    "draftRestoredDesc": "Er steht wieder im Editor, ist aber noch nicht gespeichert."
   },
   "import": {
     "invalidFormat": "Ungültiges Importdateiformat",

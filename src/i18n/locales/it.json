@@ -92,7 +92,13 @@
     "placeholder": "Scrivi la tua voce di diario… Usa Markdown per la formattazione:\n\n# Titolo\n**grassetto** *corsivo*\n- punto elenco",
     "markdownSupport": "Supporta: **grassetto**, *corsivo*, # intestazioni, - elenchi",
     "noContentPreview": "*Nessun contenuto da visualizzare*",
-    "inlineTagHint": "Digita # nel testo per aggiungere tag"
+    "inlineTagHint": "Digita # nel testo per aggiungere tag",
+    "discardTitle": "Ignorare le modifiche?",
+    "discardDesc": "Le modifiche non salvate andranno perse.",
+    "discard": "Ignora",
+    "keepEditing": "Continua a scrivere",
+    "draftRestored": "Modifiche non salvate recuperate",
+    "draftRestoredDesc": "Quello che stavi scrivendo è di nuovo nell'editor. Non è ancora stato salvato."
   },
   "import": {
     "invalidFormat": "Formato file di importazione non valido",

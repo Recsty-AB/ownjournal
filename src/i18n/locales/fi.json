@@ -89,7 +89,13 @@
     "placeholder": "Kirjoita päiväkirjamerkintäsi… Voit muotoilla tekstiä Markdownilla:\n\n# Otsikko\n**lihavoitu** *kursivoitu*\n- luettelo",
     "markdownSupport": "Tukee: **lihavoitu**, *kursivoitu*, # otsikot, - luettelot",
     "noContentPreview": "*Ei sisältöä esikatseltavaksi*",
-    "inlineTagHint": "Lisää tunniste kirjoittamalla tekstiin #"
+    "inlineTagHint": "Lisää tunniste kirjoittamalla tekstiin #",
+    "discardTitle": "Hylätäänkö muutokset?",
+    "discardDesc": "Tallentamattomat muutokset menetetään.",
+    "discard": "Hylkää",
+    "keepEditing": "Jatka muokkaamista",
+    "draftRestored": "Kesken jäänyt teksti palautettu",
+    "draftRestoredDesc": "Kirjoittamasi teksti on taas editorissa. Sitä ei ole vielä tallennettu."
   },
   "import": {
     "invalidFormat": "Virheellinen tuontitiedostomuoto",

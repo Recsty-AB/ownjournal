@@ -86,7 +86,13 @@
     "placeholder": "Tulis catatan jurnalmu… Gunakan markdown untuk format:\n\n# Judul\n**tebal** *miring*\n- poin",
     "markdownSupport": "Mendukung: **tebal**, *miring*, # judul, - daftar",
     "noContentPreview": "*Tidak ada konten untuk ditampilkan*",
-    "inlineTagHint": "Ketik # di teks untuk menambahkan tag"
+    "inlineTagHint": "Ketik # di teks untuk menambahkan tag",
+    "discardTitle": "Buang perubahan?",
+    "discardDesc": "Perubahan yang belum disimpan akan hilang.",
+    "discard": "Buang",
+    "keepEditing": "Lanjutkan menulis",
+    "draftRestored": "Tulisanmu dipulihkan",
+    "draftRestoredDesc": "Yang terakhir kamu tulis sudah ada lagi di editor, tapi belum disimpan."
   },
   "import": {
     "invalidFormat": "Format file impor tidak valid",

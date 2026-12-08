@@ -46,8 +46,10 @@ vi.mock('@/utils/pwa', () => {
             return req;
           },
           delete: (key: string) => {
+            const req: any = {};
             getStore(name).delete(key);
-            return {};
+            setTimeout(() => req.onsuccess?.(), 0);
+            return req;
           },
         }),
       }),

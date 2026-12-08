@@ -95,7 +95,13 @@
     "placeholder": "Napisz swój wpis… Użyj markdown do formatowania:\n\n# Nagłówek\n**pogrubienie** *kursywa*\n- punkt listy",
     "markdownSupport": "Obsługuje: **pogrubienie**, *kursywa*, # nagłówki, - listy",
     "noContentPreview": "*Brak treści do podglądu*",
-    "inlineTagHint": "Wpisz # w tekście, aby dodać tagi"
+    "inlineTagHint": "Wpisz # w tekście, aby dodać tagi",
+    "discardTitle": "Odrzucić zmiany?",
+    "discardDesc": "Niezapisane zmiany zostaną utracone.",
+    "discard": "Odrzuć",
+    "keepEditing": "Edytuj dalej",
+    "draftRestored": "Przywrócono niezapisane zmiany",
+    "draftRestoredDesc": "Twój tekst znów jest w edytorze. Nie został jeszcze zapisany."
   },
   "import": {
     "invalidFormat": "Nieprawidłowy format pliku importu",

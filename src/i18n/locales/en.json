@@ -89,7 +89,13 @@
     "placeholder": "Write your journal entry… Use Markdown for formatting:\n\n# Heading\n**bold** *italic*\n- bullet point",
     "markdownSupport": "Supports: **bold**, *italic*, # headers, - lists",
     "noContentPreview": "*No content to preview*",
-    "inlineTagHint": "Type # in your text to add tags"
+    "inlineTagHint": "Type # in your text to add tags",
+    "discardTitle": "Discard changes?",
+    "discardDesc": "Your unsaved changes will be lost.",
+    "discard": "Discard",
+    "keepEditing": "Keep editing",
+    "draftRestored": "Unsaved changes restored",
+    "draftRestoredDesc": "What you were writing is back in the editor. It isn't saved yet."
   },
   "import": {
     "invalidFormat": "Invalid import file format",

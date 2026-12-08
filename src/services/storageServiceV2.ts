@@ -23,6 +23,7 @@ import { cloudRateLimiter, AdaptiveRateLimiter } from '@/utils/adaptiveRateLimit
 import { CloudErrorCode, createCloudError, getCloudErrorCode, isCloudError } from '@/utils/cloudErrorCodes';
 import { FEATURES } from '@/config/features';
 import { convertStoredPatternsReport } from './dreamPatternsReportStore';
+import { convertEditorDrafts, deleteAllEditorDrafts, deleteEditorDraftsForEntry } from './editorDraftStore';
 import {
   DREAM_PATTERNS_REPORT_CLEARED,
   DREAM_PATTERNS_REPORT_KEY,
@@ -3268,6 +3269,7 @@ class StorageServiceV2 {
 
     // The saved Dream patterns report becomes encrypted along with the entries.
     await convertStoredPatternsReport(this.masterKey, true);
+    await convertEditorDrafts(this.masterKey, true);
     
     try {
       // List all entry files in cloud
@@ -4262,6 +4264,9 @@ class StorageServiceV2 {
         request.onerror = () => reject(request.error);
       });
 
+      // An unsaved edit of a deleted entry has nothing left to restore into.
+      await deleteEditorDraftsForEntry(id);
+
       // Phase 2: Log the delete operation to operations.log
       await this.appendOperationToLog(id, 'delete');
 
@@ -4349,6 +4354,7 @@ class StorageServiceV2 {
       settingsStore.delete(DREAM_PATTERNS_REPORT_KEY);
     } catch { /* no report saved */ }
     window.dispatchEvent(new CustomEvent(DREAM_PATTERNS_REPORT_CLEARED));
+    await deleteAllEditorDrafts();
 
     onProgress?.({ phase: 'local', current: 1, total: 1 });
 
@@ -4668,6 +4674,7 @@ class StorageServiceV2 {
 
     // The saved Dream patterns report becomes encrypted along with the entries.
     await convertStoredPatternsReport(this.masterKey, true);
+    await convertEditorDrafts(this.masterKey, true);
     
     let migrated = 0;
     let skipped = 0;
@@ -4854,6 +4861,7 @@ class StorageServiceV2 {
       // The saved Dream patterns report follows the entries; without this it
       // could not be read once the key is discarded.
       await convertStoredPatternsReport(this.masterKey, false);
+      await convertEditorDrafts(this.masterKey, false);
 
       if (import.meta.env.DEV) {
         console.log(`✅ E2E→Simple migration complete: ${migrated} decrypted, ${skipped} skipped, ${failed} failed`);

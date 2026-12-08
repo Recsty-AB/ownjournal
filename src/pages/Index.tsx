@@ -1741,7 +1741,9 @@ const Index = () => {
     return unsubscribe;
   }, [toast]);
 
-  const handleSaveEntry = async (entryData: Omit<JournalEntryData, "id" | "createdAt" | "updatedAt"> & { id?: string }) => {
+  // Resolves to whether the entry was stored, so an editor can keep its draft
+  // when it was not.
+  const handleSaveEntry = async (entryData: Omit<JournalEntryData, "id" | "createdAt" | "updatedAt"> & { id?: string }): Promise<boolean> => {
     // Find existing entry if editing
     const existingEntry = entryData.id ? entries.find((e) => e.id === entryData.id) : null;
     
@@ -1796,6 +1798,7 @@ const Index = () => {
           void maybeRequestAppReview({ entryCount, hadSyncError: hadSyncErrorRef.current });
         }, 2000);
       }
+      return true;
     } catch (error) {
       if (import.meta.env.DEV) console.error("Failed to save entry:", error);
 
@@ -1817,6 +1820,7 @@ const Index = () => {
         variant: "destructive",
         duration: 5000,
       });
+      return false;
     }
   };
 
@@ -1862,9 +1866,9 @@ const Index = () => {
     await handleSaveEntry({ ...data, dream: { ...details, ...(thoughts ? { thoughts } : {}) } });
   };
 
-  const handleSaveNote = async (noteData: NoteSaveData) => {
+  const handleSaveNote = async (noteData: NoteSaveData): Promise<boolean> => {
     const existing = noteData.id ? entries.find((e) => e.id === noteData.id) : null;
-    await handleSaveEntry({
+    return handleSaveEntry({
       ...(noteData.id && { id: noteData.id }),
       type: 'note',
       title: noteData.title,
@@ -3139,10 +3143,9 @@ const Index = () => {
         onExportToFile={handleExportToFile}
         onSync={handleSync}
         showBackButton={isEditing}
-        onBack={() => {
-          window.dispatchEvent(new CustomEvent("app:back"));
-          setIsEditing(false);
-        }}
+        // The open editor saves and reports that editing ended; one that
+        // cannot save yet stays open.
+        onBack={() => window.dispatchEvent(new CustomEvent("app:back"))}
         syncStatus={syncStatus}
         lastSyncTime={lastSyncTime}
         connectedProviders={connectedProviders}
@@ -3232,7 +3235,16 @@ const Index = () => {
           ) : null}
 
           {/* Journal / Notes view toggle */}
-          <Tabs value={activeView} onValueChange={(v) => setActiveView(v as 'journal' | 'notes')}>
+          <Tabs
+            value={activeView}
+            onValueChange={(v) => {
+              // Switching views leaves the open editor the same way Back does:
+              // the edit is saved (or kept as a draft if it cannot be yet).
+              window.dispatchEvent(new CustomEvent("app:back"));
+              setIsEditing(false);
+              setActiveView(v as 'journal' | 'notes');
+            }}
+          >
             {/* Segmented control: the selected view is a raised paper tab, not a block of ink. */}
             <TabsList className="grid w-full grid-cols-2 rounded-full bg-muted p-1 sm:w-auto sm:inline-grid">
               <TabsTrigger value="journal" className="flex items-center gap-2 sm:px-6 rounded-full data-[state=active]:bg-raised data-[state=active]:text-foreground data-[state=active]:shadow-soft">
@@ -3284,7 +3296,7 @@ const Index = () => {
               key={`dreams-${user?.id ?? 'anonymous'}`}
               entries={journalEntries}
               isPro={isPro}
-              onSaveAsNote={(title, body) => handleSaveNote({ title, body, tags: [] })}
+              onSaveAsNote={async (title, body) => { await handleSaveNote({ title, body, tags: [] }); }}
               onSaveReflection={handleSaveReflection}
             />
           )}
@@ -3295,6 +3307,7 @@ const Index = () => {
               allTags={allTags}
               onSaveNote={handleSaveNote}
               onDeleteNote={handleDeleteEntry}
+              onEditingChange={setIsEditing}
             />
           )}
 

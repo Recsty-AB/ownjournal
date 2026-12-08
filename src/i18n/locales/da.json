@@ -89,7 +89,13 @@
     "placeholder": "Skriv dit dagbogsindlæg… Brug markdown til formatering:\n\n# Overskrift\n**fed** *kursiv*\n- punkttegn",
     "markdownSupport": "Understøtter: **fed**, *kursiv*, # overskrifter, - lister",
     "noContentPreview": "*Intet indhold at forhåndsvise*",
-    "inlineTagHint": "Skriv # i teksten for at tilføje tags"
+    "inlineTagHint": "Skriv # i teksten for at tilføje tags",
+    "discardTitle": "Vil du kassere ændringerne?",
+    "discardDesc": "Alt, hvad du ikke har gemt, går tabt.",
+    "discard": "Kassér",
+    "keepEditing": "Skriv videre",
+    "draftRestored": "Ikke-gemte ændringer gendannet",
+    "draftRestoredDesc": "Det, du var i gang med at skrive, er tilbage i editoren, men er ikke gemt endnu."
   },
   "import": {
     "invalidFormat": "Ugyldigt importfilformat",
