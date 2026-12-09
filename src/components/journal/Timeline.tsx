@@ -22,6 +22,7 @@ import { withoutDreams, type DreamReflection } from "@/types/dream";
 import { FeatureTip } from "./FeatureTip";
 import { isJournalLocked } from "@/services/dreamService";
 import { hasSeenFeatureTip, setFeatureTipSeen } from "@/utils/featureTip";
+import { useStoredDrafts } from "@/hooks/useEditorDraft";
 
 const groupEntriesByDate = (entries: JournalEntryData[], t: (key: string) => string, locale: Locale) => {
   const groups: { [key: string]: JournalEntryData[] } = {};
@@ -52,7 +53,7 @@ const groupEntriesByDate = (entries: JournalEntryData[], t: (key: string) => str
 
 interface TimelineProps {
   entries: JournalEntryData[];
-  onSaveEntry: (entry: Omit<JournalEntryData, 'id' | 'createdAt' | 'updatedAt'>) => void;
+  onSaveEntry: (entry: Omit<JournalEntryData, 'id' | 'createdAt' | 'updatedAt'>) => void | Promise<boolean>;
   onDeleteEntry: (id: string) => void;
   onEditingChange?: (isEditing: boolean) => void;
   onSaveReflection?: (entry: JournalEntryData, reflection: DreamReflection) => Promise<void>;
@@ -60,9 +61,14 @@ interface TimelineProps {
   isPro?: boolean;
   isDemo?: boolean;
   hideFooter?: boolean;
+  /**
+   * The signed-in user's full entries are loaded (not the startup snapshot), so
+   * unsaved writing from an earlier session may be reopened.
+   */
+  draftsReady?: boolean;
 }
 
-export const Timeline = ({ entries, onSaveEntry, onDeleteEntry, onEditingChange, onSaveReflection, onSaveDreamThoughts, isPro = false, isDemo = false, hideFooter = false }: TimelineProps) => {
+export const Timeline = ({ entries, onSaveEntry, onDeleteEntry, onEditingChange, onSaveReflection, onSaveDreamThoughts, isPro = false, isDemo = false, hideFooter = false, draftsReady = true }: TimelineProps) => {
   const [searchQuery, setSearchQuery] = useState("");
   const [showNewEntry, setShowNewEntry] = useState(false);
   // The new entry opened from the feature tip starts as a dream.
@@ -175,17 +181,34 @@ export const Timeline = ({ entries, onSaveEntry, onDeleteEntry, onEditingChange,
 
   const currentLocale = getDateLocale(i18n.language);
 
-  // Handle global back action to exit edit/new entry
+  // Unsaved writing from an earlier session (app closed or killed while the
+  // editor was open) reopens its editor, once per visit; the editor brings the
+  // text back. Other drafts wait until their editor is opened.
+  const storedDrafts = useStoredDrafts('journal', entries, isDemo || !draftsReady);
+  const [reopenEntryId, setReopenEntryId] = useState<string | null>(null);
+  const draftRestoreDone = useRef(false);
   useEffect(() => {
-    const onBack = () => {
-      if (showNewEntry) {
-        setShowNewEntry(false);
-        onEditingChange?.(false);
-      }
-    };
-    window.addEventListener('app:back', onBack as EventListener);
-    return () => window.removeEventListener('app:back', onBack as EventListener);
-  }, [showNewEntry, onEditingChange]);
+    if (!storedDrafts || draftRestoreDone.current) return;
+    // Already writing something else: the draft waits for the next visit.
+    if (showNewEntry || editingEntryId || storedDrafts.length === 0) {
+      draftRestoreDone.current = true;
+      return;
+    }
+    // A draft of an existing entry waits until that entry is listed.
+    const draft = storedDrafts.find(d => d.entryId === null || entries.some(e => e.id === d.entryId));
+    if (!draft) return;
+    draftRestoreDone.current = true;
+    if (draft.entryId === null) {
+      setNewEntryIsDream(false);
+      setShowNewEntry(true);
+      onEditingChange?.(true);
+    } else {
+      setReopenEntryId(draft.entryId);
+      requestAnimationFrame(() => {
+        document.querySelector(`[data-entry-id="${draft.entryId}"]`)?.scrollIntoView({ block: 'start' });
+      });
+    }
+  }, [storedDrafts, entries, showNewEntry, editingEntryId, onEditingChange]);
 
   // Filter entries based on search, tags, moods, and date range.
   // Memoized so a keystroke in search doesn't trigger redundant filter+sort+group
@@ -505,10 +528,11 @@ export const Timeline = ({ entries, onSaveEntry, onDeleteEntry, onEditingChange,
                 onEditStart={() => setEditingEntryId('new-entry')}
                 onEditEnd={() => setEditingEntryId(null)}
                 onSave={(entry) => {
-                  onSaveEntry(entry);
+                  const result = onSaveEntry(entry);
                   setShowNewEntry(false);
                   setEditingEntryId(null);
                   onEditingChange?.(false);
+                  return result;
                 }}
                 onCancel={() => {
                   setShowNewEntry(false);
@@ -559,13 +583,18 @@ export const Timeline = ({ entries, onSaveEntry, onDeleteEntry, onEditingChange,
                       <div key={entry.id} data-entry-id={entry.id} className="animate-settle">
                       <JournalEntry
                         entry={entry}
+                        openEditor={reopenEntryId === entry.id}
                         editingEntryId={editingEntryId}
                         onEditStart={() => setEditingEntryId(entry.id)}
-                        onEditEnd={() => setEditingEntryId(null)}
+                        onEditEnd={() => {
+                          setEditingEntryId(null);
+                          setReopenEntryId(null);
+                        }}
                         onSave={(updatedEntry) => {
-                          onSaveEntry(updatedEntry);
+                          const result = onSaveEntry(updatedEntry);
                           setEditingEntryId(null);
                           onEditingChange?.(false);
+                          return result;
                         }}
                         onDelete={onDeleteEntry}
                         onCancel={() => {

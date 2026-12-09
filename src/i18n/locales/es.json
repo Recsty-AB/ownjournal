@@ -92,7 +92,15 @@
     "placeholder": "Escribe tu entrada de diario. Usa Markdown para dar formato:\n\n# Encabezado\n**negrita** *cursiva*\n- viñeta",
     "markdownSupport": "Compatible con: **negrita**, *cursiva*, # encabezados, - listas",
     "noContentPreview": "*No hay contenido para mostrar en vista previa*",
-    "inlineTagHint": "Escribe # en el texto para añadir etiquetas"
+    "inlineTagHint": "Escribe # en el texto para añadir etiquetas",
+    "discardTitle": "¿Descartar cambios?",
+    "discardDesc": "Perderás los cambios que no hayas guardado.",
+    "discard": "Descartar",
+    "keepEditing": "Seguir editando",
+    "draftRestored": "Cambios sin guardar recuperados",
+    "draftRestoredDesc": "Lo que estabas escribiendo vuelve a estar en el editor. Aún no está guardado.",
+    "savedAsCopy": "Cambios guardados como copia",
+    "savedAsCopyDesc": "El original se modificó en otro lugar mientras lo editabas. Ahora tienes las dos versiones."
   },
   "import": {
     "invalidFormat": "El formato del archivo de importación no es válido",

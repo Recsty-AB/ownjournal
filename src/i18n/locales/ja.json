@@ -86,7 +86,15 @@
     "placeholder": "日記を書いてください。\nマークダウンで書式設定できます\n\n# 見出し\n**太字** *斜体*\n- 箇条書き",
     "markdownSupport": "対応：**太字**、*斜体*、# 見出し、- リスト",
     "noContentPreview": "*プレビューするコンテンツがありません*",
-    "inlineTagHint": "テキスト内で # を入力するとタグを追加できます"
+    "inlineTagHint": "テキスト内で # を入力するとタグを追加できます",
+    "discardTitle": "変更を破棄しますか？",
+    "discardDesc": "保存していない変更は失われます。",
+    "discard": "破棄",
+    "keepEditing": "編集を続ける",
+    "draftRestored": "書きかけの内容を復元しました",
+    "draftRestoredDesc": "エディターに戻してあります。まだ保存されていません。",
+    "savedAsCopy": "コピーとして保存しました",
+    "savedAsCopyDesc": "編集中に元の内容が別のデバイスなどで変更されていました。どちらのバージョンも残っています。"
   },
   "import": {
     "invalidFormat": "無効なファイル形式",

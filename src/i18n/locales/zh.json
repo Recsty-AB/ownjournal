@@ -86,7 +86,15 @@
     "placeholder": "写下您的日记…使用 Markdown 格式：\n\n# 标题\n**粗体** *斜体*\n- 列表项",
     "markdownSupport": "支持：**粗体**、*斜体*、# 标题、- 列表",
     "noContentPreview": "*没有内容可预览*",
-    "inlineTagHint": "在文本中输入 # 即可添加标签"
+    "inlineTagHint": "在文本中输入 # 即可添加标签",
+    "discardTitle": "要放弃更改吗？",
+    "discardDesc": "未保存的更改将会丢失。",
+    "discard": "放弃",
+    "keepEditing": "继续编辑",
+    "draftRestored": "已恢复未保存的内容",
+    "draftRestoredDesc": "您之前正在写的内容已回到编辑器中，尚未保存。",
+    "savedAsCopy": "已另存为副本",
+    "savedAsCopyDesc": "您编辑期间，原内容已在别处更改。两个版本都已保留。"
   },
   "import": {
     "invalidFormat": "导入文件格式无效",

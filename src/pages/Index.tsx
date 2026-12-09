@@ -38,6 +38,7 @@ import { connectionStateManager } from "@/services/connectionStateManager";
 import { iapService, type IAPEntitlement } from "@/services/iapService";
 import { isIapOnlyCountry } from "@/config/iapOnlyCountries";
 import { getCachedCountry } from "@/utils/userCountry";
+import { untilStored } from "@/utils/untilStored";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { ToastAction } from "@/components/ui/toast";
@@ -1065,12 +1066,15 @@ const Index = () => {
   // Load cached entry snapshot IMMEDIATELY on mount (before auth/encryption resolve).
   // This gives instant perceived load time on returning visits.
   const snapshotLoadedRef = useRef(false);
+  // The snapshot shown, until real entries replace it.
+  const snapshotEntriesRef = useRef<JournalEntryData[] | null>(null);
   useEffect(() => {
     if (snapshotLoadedRef.current) return;
     snapshotLoadedRef.current = true;
 
     storageServiceV2.loadEntrySnapshot().then((snapshot) => {
       if (snapshot.length > 0) {
+        snapshotEntriesRef.current = snapshot;
         // Only set if we haven't already loaded real entries
         setEntries(prev => prev.length > 0 ? prev : snapshot);
         if (import.meta.env.DEV) console.log(`⚡ Instant snapshot: ${snapshot.length} entries displayed`);
@@ -1741,7 +1745,10 @@ const Index = () => {
     return unsubscribe;
   }, [toast]);
 
-  const handleSaveEntry = async (entryData: Omit<JournalEntryData, "id" | "createdAt" | "updatedAt"> & { id?: string }) => {
+  // Resolves to whether the entry was stored, as soon as it is stored on this
+  // device (the cloud upload may take longer), so an editor can drop its draft
+  // then, or keep it when the save failed.
+  const handleSaveEntry = async (entryData: Omit<JournalEntryData, "id" | "createdAt" | "updatedAt"> & { id?: string }): Promise<boolean> => {
     // Find existing entry if editing
     const existingEntry = entryData.id ? entries.find((e) => e.id === entryData.id) : null;
     
@@ -1774,50 +1781,54 @@ const Index = () => {
       duration: 30000, // Keep it visible until we update it
     });
 
-    try {
-      // Save to encrypted IndexedDB and cloud in background
-      await storageServiceV2.saveEntry(newEntry);
+    return untilStored(async (onStored) => {
+      try {
+        // Save to encrypted IndexedDB and cloud in background
+        await storageServiceV2.saveEntry(newEntry, { onStored });
 
-      // Update the toast to show success (don't claim "synced" when offline)
-      savingToast.update({
-        id: savingToast.id,
-        title: isNote ? t('notes.saved') : t('index.entrySaved'),
-        description: navigator.onLine
-          ? (isNote ? t('notes.savedDesc') : t('index.entrySavedDesc'))
-          : (isNote ? t('notes.savedOfflineDesc') : t('index.entrySavedOfflineDesc')),
-        duration: 3000,
-      });
+        // Update the toast to show success (don't claim "synced" when offline)
+        savingToast.update({
+          id: savingToast.id,
+          title: isNote ? t('notes.saved') : t('index.entrySaved'),
+          description: navigator.onLine
+            ? (isNote ? t('notes.savedDesc') : t('index.entrySavedDesc'))
+            : (isNote ? t('notes.savedOfflineDesc') : t('index.entrySavedOfflineDesc')),
+          duration: 3000,
+        });
 
-      if (existingIndex < 0 && !isNote) {
-        const entryCount = journalEntries.length + 1;
-        // Let the editor close and the toast settle before the OS review sheet
-        setTimeout(() => {
-          if (isEditingRef.current) return;
-          void maybeRequestAppReview({ entryCount, hadSyncError: hadSyncErrorRef.current });
-        }, 2000);
+        if (existingIndex < 0 && !isNote) {
+          const entryCount = journalEntries.length + 1;
+          // Let the editor close and the toast settle before the OS review sheet
+          setTimeout(() => {
+            if (isEditingRef.current) return;
+            void maybeRequestAppReview({ entryCount, hadSyncError: hadSyncErrorRef.current });
+          }, 2000);
+        }
+        return true;
+      } catch (error) {
+        if (import.meta.env.DEV) console.error("Failed to save entry:", error);
+
+        // Rollback the optimistic update on error
+        if (existingIndex >= 0) {
+          // Restore original entry
+          const refreshedEntries = await storageServiceV2.getAllEntries();
+          setEntries(refreshedEntries);
+        } else {
+          // Remove the newly added entry
+          setEntries((prev) => prev.filter((e) => e.id !== newEntry.id));
+        }
+
+        // Update toast to show error
+        savingToast.update({
+          id: savingToast.id,
+          title: isNote ? t('notes.failedToSave') : t('index.failedToSaveEntry'),
+          description: error instanceof Error ? translateCloudError(error, t) : t('index.pleaseTryAgain'),
+          variant: "destructive",
+          duration: 5000,
+        });
+        return false;
       }
-    } catch (error) {
-      if (import.meta.env.DEV) console.error("Failed to save entry:", error);
-
-      // Rollback the optimistic update on error
-      if (existingIndex >= 0) {
-        // Restore original entry
-        const refreshedEntries = await storageServiceV2.getAllEntries();
-        setEntries(refreshedEntries);
-      } else {
-        // Remove the newly added entry
-        setEntries((prev) => prev.filter((e) => e.id !== newEntry.id));
-      }
-
-      // Update toast to show error
-      savingToast.update({
-        id: savingToast.id,
-        title: isNote ? t('notes.failedToSave') : t('index.failedToSaveEntry'),
-        description: error instanceof Error ? translateCloudError(error, t) : t('index.pleaseTryAgain'),
-        variant: "destructive",
-        duration: 5000,
-      });
-    }
+    });
   };
 
   // Saves a new dream reflection into the entry (inside its encrypted payload)
@@ -1862,9 +1873,9 @@ const Index = () => {
     await handleSaveEntry({ ...data, dream: { ...details, ...(thoughts ? { thoughts } : {}) } });
   };
 
-  const handleSaveNote = async (noteData: NoteSaveData) => {
+  const handleSaveNote = async (noteData: NoteSaveData): Promise<boolean> => {
     const existing = noteData.id ? entries.find((e) => e.id === noteData.id) : null;
-    await handleSaveEntry({
+    return handleSaveEntry({
       ...(noteData.id && { id: noteData.id }),
       type: 'note',
       title: noteData.title,
@@ -2999,6 +3010,10 @@ const Index = () => {
     }
   };
 
+  // Unsaved writing is reopened only into the signed-in user's full entries:
+  // the startup snapshot has no text and may belong to someone who signed out.
+  const draftsReady = !!user && !isAuthLoading && encryptionReady && entries !== snapshotEntriesRef.current;
+
   // Show loading spinner only if auth is still resolving AND we have no cached entries to show.
   // When a snapshot is available, we skip the spinner and render the journal UI immediately.
   if (isAuthLoading && entries.length === 0) {
@@ -3139,10 +3154,9 @@ const Index = () => {
         onExportToFile={handleExportToFile}
         onSync={handleSync}
         showBackButton={isEditing}
-        onBack={() => {
-          window.dispatchEvent(new CustomEvent("app:back"));
-          setIsEditing(false);
-        }}
+        // The open editor saves and reports that editing ended; one that
+        // cannot save yet stays open.
+        onBack={() => window.dispatchEvent(new CustomEvent("app:back"))}
         syncStatus={syncStatus}
         lastSyncTime={lastSyncTime}
         connectedProviders={connectedProviders}
@@ -3232,7 +3246,16 @@ const Index = () => {
           ) : null}
 
           {/* Journal / Notes view toggle */}
-          <Tabs value={activeView} onValueChange={(v) => setActiveView(v as 'journal' | 'notes')}>
+          <Tabs
+            value={activeView}
+            onValueChange={(v) => {
+              // Switching views leaves the open editor the same way Back does:
+              // the edit is saved (or kept as a draft if it cannot be yet).
+              window.dispatchEvent(new CustomEvent("app:back"));
+              setIsEditing(false);
+              setActiveView(v as 'journal' | 'notes');
+            }}
+          >
             {/* Segmented control: the selected view is a raised paper tab, not a block of ink. */}
             <TabsList className="grid w-full grid-cols-2 rounded-full bg-muted p-1 sm:w-auto sm:inline-grid">
               <TabsTrigger value="journal" className="flex items-center gap-2 sm:px-6 rounded-full data-[state=active]:bg-raised data-[state=active]:text-foreground data-[state=active]:shadow-soft">
@@ -3284,7 +3307,7 @@ const Index = () => {
               key={`dreams-${user?.id ?? 'anonymous'}`}
               entries={journalEntries}
               isPro={isPro}
-              onSaveAsNote={(title, body) => handleSaveNote({ title, body, tags: [] })}
+              onSaveAsNote={async (title, body) => { await handleSaveNote({ title, body, tags: [] }); }}
               onSaveReflection={handleSaveReflection}
             />
           )}
@@ -3295,6 +3318,8 @@ const Index = () => {
               allTags={allTags}
               onSaveNote={handleSaveNote}
               onDeleteNote={handleDeleteEntry}
+              onEditingChange={setIsEditing}
+              draftsReady={draftsReady}
             />
           )}
 
@@ -3359,6 +3384,7 @@ const Index = () => {
               onSaveReflection={handleSaveReflection}
               onSaveDreamThoughts={handleSaveDreamThoughts}
               isPro={isPro}
+              draftsReady={draftsReady}
             />
           </div>
         )}

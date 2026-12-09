@@ -1,23 +1,65 @@
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Plus, Search, StickyNote } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { NoteCard, NoteSaveData } from "./NoteCard";
 import type { JournalEntryData } from "@/components/journal/JournalEntry";
+import { useStoredDrafts } from "@/hooks/useEditorDraft";
 
 interface NotesSectionProps {
   notes: JournalEntryData[];
   /** All known tags (journal + notes) for suggestions and inline autocomplete. */
   allTags: string[];
-  onSaveNote: (note: NoteSaveData) => void;
+  onSaveNote: (note: NoteSaveData) => void | Promise<boolean>;
   onDeleteNote: (id: string) => void;
+  /** Whether any note editor is open. */
+  onEditingChange?: (isEditing: boolean) => void;
+  /**
+   * The signed-in user's full notes are loaded (not the startup snapshot), so
+   * unsaved writing from an earlier session may be reopened.
+   */
+  draftsReady?: boolean;
 }
 
-export const NotesSection = ({ notes, allTags, onSaveNote, onDeleteNote }: NotesSectionProps) => {
+export const NotesSection = ({ notes, allTags, onSaveNote, onDeleteNote, onEditingChange, draftsReady = true }: NotesSectionProps) => {
   const { t } = useTranslation();
   const [search, setSearch] = useState("");
   const [showNewNote, setShowNewNote] = useState(false);
+
+  // Which note editors are open (note id, or "new").
+  const openEditors = useRef(new Set<string>());
+  const editingChangeRef = useRef(onEditingChange);
+  editingChangeRef.current = onEditingChange;
+  const trackEditing = useCallback((key: string, editing: boolean) => {
+    const wasEditing = openEditors.current.size > 0;
+    if (editing) openEditors.current.add(key);
+    else openEditors.current.delete(key);
+    const isEditing = openEditors.current.size > 0;
+    if (isEditing !== wasEditing) editingChangeRef.current?.(isEditing);
+  }, []);
+
+  // Unsaved notes from an earlier session (app closed or killed while editing)
+  // reopen their editors, which bring the text back.
+  const storedDrafts = useStoredDrafts('note', notes, !draftsReady);
+  const [reopenIds, setReopenIds] = useState<string[]>([]);
+  const draftRestoreDone = useRef(false);
+  useEffect(() => {
+    if (!storedDrafts || draftRestoreDone.current) return;
+    if (storedDrafts.length === 0) {
+      draftRestoreDone.current = true;
+      return;
+    }
+    // Drafts of existing notes wait until those notes are listed.
+    const restorable = storedDrafts.filter(d => d.entryId === null || notes.some(n => n.id === d.entryId));
+    if (restorable.length === 0) return;
+    draftRestoreDone.current = true;
+    if (restorable.some(d => d.entryId === null)) setShowNewNote(true);
+    setReopenIds(restorable.flatMap(d => (d.entryId === null ? [] : [d.entryId])));
+  }, [storedDrafts, notes]);
+
+  const forgetReopen = (id: string) =>
+    setReopenIds(prev => (prev.includes(id) ? prev.filter(x => x !== id) : prev));
 
   const filteredNotes = useMemo(() => {
     const sorted = [...notes].sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
@@ -31,8 +73,9 @@ export const NotesSection = ({ notes, allTags, onSaveNote, onDeleteNote }: Notes
   }, [notes, search]);
 
   const handleSaveNew = (note: NoteSaveData) => {
-    onSaveNote(note);
+    const result = onSaveNote(note);
     setShowNewNote(false);
+    return result;
   };
 
   return (
@@ -66,6 +109,7 @@ export const NotesSection = ({ notes, allTags, onSaveNote, onDeleteNote }: Notes
           onSave={handleSaveNew}
           onCancel={() => setShowNewNote(false)}
           isEditing
+          onEditingChange={(editing) => trackEditing('new', editing)}
         />
       )}
 
@@ -89,8 +133,14 @@ export const NotesSection = ({ notes, allTags, onSaveNote, onDeleteNote }: Notes
               key={note.id}
               note={note}
               allTags={allTags}
-              onSave={onSaveNote}
+              onSave={(saved) => {
+                forgetReopen(note.id);
+                return onSaveNote(saved);
+              }}
+              onCancel={() => forgetReopen(note.id)}
               onDelete={onDeleteNote}
+              onEditingChange={(editing) => trackEditing(note.id, editing)}
+              openEditor={reopenIds.includes(note.id)}
             />
           ))}
         </>

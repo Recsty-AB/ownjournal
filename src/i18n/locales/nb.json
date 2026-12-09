@@ -89,7 +89,15 @@
     "placeholder": "Skriv dagbokinnlegget ditt… Bruk Markdown for formatering:\n\n# Overskrift\n**fet** *kursiv*\n- punktliste",
     "markdownSupport": "Støtter: **fet**, *kursiv*, # overskrifter, - lister",
     "noContentPreview": "*Ikke noe innhold å forhåndsvise*",
-    "inlineTagHint": "Skriv # i teksten for å legge til etiketter"
+    "inlineTagHint": "Skriv # i teksten for å legge til etiketter",
+    "discardTitle": "Vil du forkaste endringene?",
+    "discardDesc": "Endringer du ikke har lagret, går tapt.",
+    "discard": "Forkast",
+    "keepEditing": "Fortsett å redigere",
+    "draftRestored": "Ulagrede endringer gjenopprettet",
+    "draftRestoredDesc": "Det du skrev, er tilbake i redigeringsfeltet, men det er ikke lagret ennå.",
+    "savedAsCopy": "Lagret som kopi",
+    "savedAsCopyDesc": "Originalen ble endret et annet sted mens du redigerte. Nå har du begge versjonene."
   },
   "import": {
     "invalidFormat": "Ugyldig importfilformat",

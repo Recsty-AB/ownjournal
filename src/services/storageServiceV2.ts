@@ -23,6 +23,7 @@ import { cloudRateLimiter, AdaptiveRateLimiter } from '@/utils/adaptiveRateLimit
 import { CloudErrorCode, createCloudError, getCloudErrorCode, isCloudError } from '@/utils/cloudErrorCodes';
 import { FEATURES } from '@/config/features';
 import { convertStoredPatternsReport } from './dreamPatternsReportStore';
+import { convertEditorDrafts, deleteAllEditorDrafts, deleteEditorDraftsForEntry, reEncryptEditorDrafts } from './editorDraftStore';
 import {
   DREAM_PATTERNS_REPORT_CLEARED,
   DREAM_PATTERNS_REPORT_KEY,
@@ -3252,6 +3253,9 @@ class StorageServiceV2 {
       }
     }
 
+    // Unsaved editor drafts follow the entries to the new key.
+    await reEncryptEditorDrafts(oldKey, this.masterKey);
+
     if (import.meta.env.DEV) console.log('✅ Re-encryption complete');
   }
 
@@ -3268,6 +3272,7 @@ class StorageServiceV2 {
 
     // The saved Dream patterns report becomes encrypted along with the entries.
     await convertStoredPatternsReport(this.masterKey, true);
+    await convertEditorDrafts(this.masterKey, true);
     
     try {
       // List all entry files in cloud
@@ -3881,8 +3886,10 @@ class StorageServiceV2 {
    * Phase 4: Adds version vector for conflict detection
    * Phase 5: Adds mutation locking to prevent concurrent modifications
    * Now supports Simple mode (no encryption)
+   * `onStored` is called once the entry is stored on this device, before the
+   * cloud upload that follows.
    */
-  async saveEntry(entry: JournalEntryData): Promise<void> {
+  async saveEntry(entry: JournalEntryData, options: { onStored?: () => void } = {}): Promise<void> {
     const e2eMode = isE2EEnabled();
     
     // E2E mode - requires master key
@@ -3994,6 +4001,9 @@ class StorageServiceV2 {
 
       // Save to IndexedDB cache
       await saveToIndexedDB('entries', encryptedEntry);
+      // Stored on this device; what follows (the operation log, the entry
+      // itself) goes to the cloud when online.
+      options.onStored?.();
 
       // Phase 2: Always log as 'update' - simpler and safer across devices
       // The operation log will show the full history anyway
@@ -4262,6 +4272,9 @@ class StorageServiceV2 {
         request.onerror = () => reject(request.error);
       });
 
+      // An unsaved edit of a deleted entry has nothing left to restore into.
+      await deleteEditorDraftsForEntry(id);
+
       // Phase 2: Log the delete operation to operations.log
       await this.appendOperationToLog(id, 'delete');
 
@@ -4349,6 +4362,7 @@ class StorageServiceV2 {
       settingsStore.delete(DREAM_PATTERNS_REPORT_KEY);
     } catch { /* no report saved */ }
     window.dispatchEvent(new CustomEvent(DREAM_PATTERNS_REPORT_CLEARED));
+    await deleteAllEditorDrafts();
 
     onProgress?.({ phase: 'local', current: 1, total: 1 });
 
@@ -4668,6 +4682,7 @@ class StorageServiceV2 {
 
     // The saved Dream patterns report becomes encrypted along with the entries.
     await convertStoredPatternsReport(this.masterKey, true);
+    await convertEditorDrafts(this.masterKey, true);
     
     let migrated = 0;
     let skipped = 0;
@@ -4854,6 +4869,7 @@ class StorageServiceV2 {
       // The saved Dream patterns report follows the entries; without this it
       // could not be read once the key is discarded.
       await convertStoredPatternsReport(this.masterKey, false);
+      await convertEditorDrafts(this.masterKey, false);
 
       if (import.meta.env.DEV) {
         console.log(`✅ E2E→Simple migration complete: ${migrated} decrypted, ${skipped} skipped, ${failed} failed`);
@@ -6259,6 +6275,11 @@ class StorageServiceV2 {
           })
         )
       );
+
+      // Unsaved edits of those entries go with them.
+      for (const id of toDeleteLocal) {
+        await deleteEditorDraftsForEntry(id);
+      }
     }
 
     // Batch save to IndexedDB (with deduplication by ID)

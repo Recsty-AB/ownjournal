@@ -89,7 +89,15 @@
     "placeholder": "Schrijf uw dagboekitem… Gebruik Markdown voor opmaak:\n\n# Kop\n**vet** *cursief*\n- opsommingspunt",
     "markdownSupport": "Ondersteunt: **vet**, *cursief*, # koppen, - lijsten",
     "noContentPreview": "*Geen inhoud om te bekijken*",
-    "inlineTagHint": "Typ # in de tekst om tags toe te voegen"
+    "inlineTagHint": "Typ # in de tekst om tags toe te voegen",
+    "discardTitle": "Wijzigingen weggooien?",
+    "discardDesc": "Wat u nog niet heeft opgeslagen, gaat verloren.",
+    "discard": "Weggooien",
+    "keepEditing": "Verder schrijven",
+    "draftRestored": "Niet-opgeslagen tekst hersteld",
+    "draftRestoredDesc": "Wat u schreef, staat weer in de editor, maar is nog niet opgeslagen.",
+    "savedAsCopy": "Opgeslagen als kopie",
+    "savedAsCopyDesc": "Het origineel is elders gewijzigd terwijl u het bewerkte. Beide versies blijven bewaard."
   },
   "import": {
     "invalidFormat": "Ongeldig importbestandsformaat",

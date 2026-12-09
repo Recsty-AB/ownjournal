@@ -86,7 +86,15 @@
     "placeholder": "Viết nhật ký của bạn… Dùng Markdown để định dạng:\n\n# Tiêu đề\n**đậm** *nghiêng*\n- gạch đầu dòng",
     "markdownSupport": "Hỗ trợ: **đậm**, *nghiêng*, # tiêu đề, - danh sách",
     "noContentPreview": "*Chưa có nội dung để xem trước*",
-    "inlineTagHint": "Gõ # trong văn bản để thêm thẻ"
+    "inlineTagHint": "Gõ # trong văn bản để thêm thẻ",
+    "discardTitle": "Loại bỏ thay đổi?",
+    "discardDesc": "Bạn sẽ mất những thay đổi chưa lưu.",
+    "discard": "Loại bỏ",
+    "keepEditing": "Tiếp tục chỉnh sửa",
+    "draftRestored": "Đã khôi phục nội dung chưa lưu",
+    "draftRestoredDesc": "Phần bạn viết dở đã hiện lại trong trình soạn thảo, nhưng chưa được lưu.",
+    "savedAsCopy": "Đã lưu thành bản sao",
+    "savedAsCopyDesc": "Bản gốc đã thay đổi ở nơi khác khi bạn đang chỉnh sửa. Cả hai phiên bản đều được giữ lại."
   },
   "import": {
     "invalidFormat": "Định dạng tệp nhập không hợp lệ",

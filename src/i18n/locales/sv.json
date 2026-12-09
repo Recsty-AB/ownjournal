@@ -89,7 +89,15 @@
     "placeholder": "Skriv ditt dagboksinlägg… Använd Markdown för formatering:\n\n# Rubrik\n**fet** *kursiv*\n- punkt",
     "markdownSupport": "Stöder: **fet**, *kursiv*, # rubriker, - listor",
     "noContentPreview": "*Inget innehåll att förhandsgranska*",
-    "inlineTagHint": "Skriv # i texten för att lägga till taggar"
+    "inlineTagHint": "Skriv # i texten för att lägga till taggar",
+    "discardTitle": "Vill du slänga ändringarna?",
+    "discardDesc": "Ändringar som du inte har sparat går förlorade.",
+    "discard": "Släng",
+    "keepEditing": "Fortsätt skriva",
+    "draftRestored": "Osparade ändringar återskapade",
+    "draftRestoredDesc": "Det du höll på att skriva finns i redigeraren igen. Det har inte sparats ännu.",
+    "savedAsCopy": "Sparat som en kopia",
+    "savedAsCopyDesc": "Originalet ändrades på annat håll medan du skrev. Båda versionerna finns kvar."
   },
   "import": {
     "invalidFormat": "Ogiltigt importfilformat",

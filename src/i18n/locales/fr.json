@@ -92,7 +92,15 @@
     "placeholder": "Écrivez votre entrée de journal… Utilisez le markdown pour le formatage :\n\n# Titre\n**gras** *italique*\n- point de liste",
     "markdownSupport": "Pris en charge : **gras**, *italique*, # titres, - listes",
     "noContentPreview": "*Aucun contenu à prévisualiser*",
-    "inlineTagHint": "Tapez # dans le texte pour ajouter des tags"
+    "inlineTagHint": "Tapez # dans le texte pour ajouter des tags",
+    "discardTitle": "Abandonner les modifications ?",
+    "discardDesc": "Les modifications non enregistrées seront perdues.",
+    "discard": "Abandonner",
+    "keepEditing": "Continuer à écrire",
+    "draftRestored": "Votre texte a été récupéré",
+    "draftRestoredDesc": "Vous le retrouvez dans l'éditeur, mais il n'est pas encore enregistré.",
+    "savedAsCopy": "Enregistré comme copie",
+    "savedAsCopyDesc": "L'original a été modifié ailleurs pendant que vous écriviez. Les deux versions sont conservées."
   },
   "import": {
     "invalidFormat": "Format de fichier d'importation invalide",
