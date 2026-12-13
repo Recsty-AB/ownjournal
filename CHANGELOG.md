@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.1.2
+
+### Improvements
+- Leaving an entry or a note (Android Back, the back arrow, switching between Journal and Notes) saves it, as pressing Save does. Android Back while editing a note no longer closes the app
+- Unsaved writing is kept on the device while you type (encrypted in E2E mode, never uploaded) and comes back in the editor if the app is closed before saving
+- Cancel asks before discarding typed text, and an untouched new entry creates nothing
+- Save stays reachable at the bottom of the screen while the editor's own Save button is out of view
+- An edit is never saved over a newer version of the same entry or note; both versions are kept
+- Terms of Service and Privacy Policy no longer mention a desktop app
+
+### Developer Notes
+- Google Play listing text for 21 locales in `store-listing/play/`
+- Android versionCode `10102` and iOS build `35`
+
+---
+
 ## v1.1.1
 
 ### Developer Notes
