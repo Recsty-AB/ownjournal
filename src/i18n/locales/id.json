@@ -936,6 +936,19 @@
     "googleDevInstructions": "Konfigurasikan VITE_GOOGLE_CLIENT_ID di file .env",
     "googleSimpleModeWarning": "Kredensial disimpan tanpa enkripsi dalam mode sederhana",
     "dropbox": "Dropbox",
+    "dropboxAccount": {
+      "title": "Akun Dropbox berbeda",
+      "owner": "Jurnal di perangkat ini milik akun Dropbox {{owner}}.",
+      "linkTitle": "Tautkan jurnal ini ke Dropbox?",
+      "linkHint": "Jurnal ini akan ditautkan ke akun Dropbox {{account}}. Catatannya di perangkat ini akan disinkronkan dengan akun tersebut.",
+      "linkLabel": "Tautkan jurnal",
+      "selected": "Akun Dropbox yang baru kamu pilih: {{account}}.",
+      "switchLabel": "Beralih akun",
+      "switchHint": "Akun yang dipilih mendapat jurnal sendiri di perangkat ini. Jurnalmu yang sekarang tetap terpisah.",
+      "moveLabel": "Pindahkan jurnal",
+      "moveHint": "Catatan di perangkat ini akan disinkronkan dengan akun yang dipilih. File lama di Dropbox tetap ada di akun asalnya.",
+      "reconnect": "Setelah aplikasi dimuat ulang, kamu mungkin perlu menghubungkan kembali Dropbox agar prosesnya selesai."
+    },
     "dropboxDesc": "Sinkronkan catatan jurnal terenkripsi dengan Dropbox.",
     "connectDropbox": "Hubungkan Dropbox",
     "dropboxConnected": "Terhubung ke Dropbox",
@@ -2266,7 +2279,7 @@
     },
     "privacy": {
       "title": "Kebijakan Privasi",
-      "lastUpdatedDate": "November 2026",
+      "lastUpdatedDate": "Desember 2026",
       "intro": {
         "title": "Pendahuluan",
         "content": "Privasi Anda penting bagi kami. OwnJournal dioperasikan oleh {{companyName}}, perusahaan yang terdaftar di {{companyCountry}}. Kebijakan Privasi ini menjelaskan bagaimana OwnJournal mengumpulkan, menggunakan, dan melindungi informasi Anda. Kami merancang OwnJournal dengan privasi sebagai prinsip inti."
@@ -2277,15 +2290,15 @@
       },
       "collection": {
         "title": "Informasi yang Kami Kumpulkan",
-        "content": "Informasi pribadi yang kami kumpulkan minimal. Sehubungan dengan akun Anda, kami mengumpulkan: alamat email Anda, nama tampilan Anda (jika disediakan oleh penyedia autentikasi eksternal seperti Google atau Apple), dan — setelah Anda menghubungkan penyimpanan cloud — catatan tentang penyedia mana yang Anda pilih. Untuk menjalankan layanan jurnal, kami menyimpan sedikit data status di server kami — apakah pengaturan enkripsi Anda telah selesai, status langganan Anda, dan pengenal yang dibutuhkan oleh pemroses pembayaran kami (Stripe) untuk mengelola langganan Anda. Untuk memantau penggunaan wajar dari fitur AI opsional, kami mencatat penghitung penggunaan per pengguna (jenis analisis yang dilakukan, stempel waktu, model AI yang digunakan, dan jumlah pemrosesan AI yang digunakan dalam satuan token; untuk fitur yang memproses satu catatan, juga pengenal catatan tersebut; tidak pernah konten catatan Anda). Untuk input suara, penghitung juga mencatat durasi (dalam detik) setiap rekaman yang ditranskripsikan; rekamannya sendiri tidak pernah disimpan. Backend autentikasi kami juga menyimpan metadata sesi standar seperti stempel waktu masuk. Nama tampilan hanya digunakan untuk mempersonalisasi pengalaman Anda dalam aplikasi dan tidak pernah dipublikasikan. Untuk menampilkan harga langganan dalam mata uang lokal Anda, kami dapat sebentar mencari negara yang terkait dengan alamat IP Anda; hanya kode negara yang dihasilkan yang digunakan, tidak ditautkan ke akun Anda, dan kami tidak menyimpan alamat IP Anda. Kami tidak menggunakan analitik pihak ketiga, SDK iklan, atau pelacak antar aplikasi. Saat Anda menggunakan enkripsi ujung-ke-ujung (E2E), konten jurnal Anda dienkripsi di perangkat Anda dan kami tidak dapat membacanya. Dalam mode Sederhana, data jurnal Anda disinkronkan dengan penyedia cloud pilihan Anda tanpa enkripsi ujung-ke-ujung. Mode Sederhana ditujukan untuk kenyamanan dan dapat mengurangi privasi dibandingkan dengan mode E2E; data Anda tetap dilindungi oleh langkah-langkah keamanan standar penyedia cloud Anda."
+        "content": "Informasi pribadi yang kami kumpulkan minimal. Sehubungan dengan akun Anda, kami mengumpulkan: alamat email Anda, nama tampilan Anda (jika disediakan oleh penyedia autentikasi eksternal seperti Google atau Apple), dan — setelah Anda menghubungkan penyimpanan cloud — catatan tentang penyedia mana yang Anda pilih. Jika Anda menautkan Dropbox, kami juga menyimpan ID akun Dropbox Anda bersama ID pengguna OwnJournal Anda di server kami. ID ini adalah kode pengenal yang diberikan oleh Dropbox, bukan alamat email atau nama akun Dropbox Anda, dan berbeda dari alamat email serta nama tampilan yang Anda gunakan untuk masuk ke OwnJournal. Label akun Dropbox, seperti nama tampilan atau nama tim, hanya disimpan di perangkat Anda. Untuk menjalankan layanan jurnal, kami menyimpan sedikit data status di server kami — apakah pengaturan enkripsi Anda telah selesai, status langganan Anda, dan pengenal yang dibutuhkan oleh pemroses pembayaran kami (Stripe) untuk mengelola langganan Anda. Untuk memantau penggunaan wajar dari fitur AI opsional, kami mencatat penghitung penggunaan per pengguna (jenis analisis yang dilakukan, stempel waktu, model AI yang digunakan, dan jumlah pemrosesan AI yang digunakan dalam satuan token; untuk fitur yang memproses satu catatan, juga pengenal catatan tersebut; tidak pernah konten catatan Anda). Untuk input suara, penghitung juga mencatat durasi (dalam detik) setiap rekaman yang ditranskripsikan; rekamannya sendiri tidak pernah disimpan. Backend autentikasi kami juga menyimpan metadata sesi standar seperti stempel waktu masuk. Nama tampilan hanya digunakan untuk mempersonalisasi pengalaman Anda dalam aplikasi dan tidak pernah dipublikasikan. Untuk menampilkan harga langganan dalam mata uang lokal Anda, kami dapat sebentar mencari negara yang terkait dengan alamat IP Anda; hanya kode negara yang dihasilkan yang digunakan, tidak ditautkan ke akun Anda, dan kami tidak menyimpan alamat IP Anda. Kami tidak menggunakan analitik pihak ketiga, SDK iklan, atau pelacak antar aplikasi. Saat Anda menggunakan enkripsi ujung-ke-ujung (E2E), konten jurnal Anda dienkripsi di perangkat Anda dan kami tidak dapat membacanya. Dalam mode Sederhana, data jurnal Anda disinkronkan dengan penyedia cloud pilihan Anda tanpa enkripsi ujung-ke-ujung. Mode Sederhana ditujukan untuk kenyamanan dan dapat mengurangi privasi dibandingkan dengan mode E2E; data Anda tetap dilindungi oleh langkah-langkah keamanan standar penyedia cloud Anda."
       },
       "usage": {
         "title": "Bagaimana Kami Menggunakan Informasi",
-        "content": "Kami menggunakan informasi yang kami kumpulkan untuk tujuan berikut: alamat email Anda untuk autentikasi akun dan pemberitahuan layanan penting; nama tampilan Anda untuk mempersonalisasi pengalaman Anda dalam aplikasi; pilihan penyedia penyimpanan dan status pengaturan enkripsi Anda untuk menghubungkan Anda kembali ke akun yang benar dan melanjutkan sinkronisasi; status langganan Anda untuk memberikan atau membatasi akses ke fitur berbayar; pengenal yang digunakan oleh pemroses pembayaran kami (Stripe) untuk mengelola langganan Anda; dan penghitung penggunaan AI untuk memberlakukan batas penggunaan wajar pada fitur AI opsional. Kami tidak menjual informasi pribadi Anda atau membagikannya dengan pihak ketiga untuk tujuan pemasaran."
+        "content": "Kami menggunakan informasi yang kami kumpulkan untuk tujuan berikut: alamat email Anda untuk autentikasi akun dan pemberitahuan layanan penting; nama tampilan Anda untuk mempersonalisasi pengalaman Anda dalam aplikasi; pilihan penyedia penyimpanan dan status pengaturan enkripsi Anda untuk menghubungkan Anda kembali ke akun yang benar dan melanjutkan sinkronisasi; ID akun Dropbox Anda (jika Dropbox ditautkan) untuk memperingatkan Anda di perangkat baru sebelum sinkronisasi berjalan dengan akun Dropbox yang berbeda; status langganan Anda untuk memberikan atau membatasi akses ke fitur berbayar; pengenal yang digunakan oleh pemroses pembayaran kami (Stripe) untuk mengelola langganan Anda; dan penghitung penggunaan AI untuk memberlakukan batas penggunaan wajar pada fitur AI opsional. Kami tidak menjual informasi pribadi Anda atau membagikannya dengan pihak ketiga untuk tujuan pemasaran."
       },
       "storage": {
         "title": "Penyimpanan Data",
-        "content": "Catatan jurnal Anda disimpan di penyedia penyimpanan cloud pilihan Anda (Google Drive, Dropbox, Nextcloud, atau iCloud Drive) — bukan di server kami. Anda tetap memiliki kendali penuh atas tempat data Anda disimpan. Di server kami (dioperasikan melalui backend autentikasi dan basis data kami), kami hanya menyimpan informasi yang dibutuhkan untuk menjalankan layanan: detail autentikasi Anda, nama tampilan, pilihan penyedia penyimpanan, status pengaturan enkripsi, status langganan, pengenal yang digunakan oleh pemroses pembayaran kami (Stripe) untuk mengelola langganan Anda, dan penghitung penggunaan fitur AI per pengguna. Pembayaran diproses oleh penyedia pembayaran kami (Stripe untuk web, Apple In-App Purchase di iOS, Google Play Billing di Android); kami tidak menyimpan detail lengkap kartu pembayaran Anda di server kami."
+        "content": "Catatan jurnal Anda disimpan di penyedia penyimpanan cloud pilihan Anda (Google Drive, Dropbox, Nextcloud, atau iCloud Drive) — bukan di server kami. Anda tetap memiliki kendali penuh atas tempat data Anda disimpan. Di server kami (dioperasikan melalui backend autentikasi dan basis data kami), kami hanya menyimpan informasi yang dibutuhkan untuk menjalankan layanan: detail autentikasi Anda, nama tampilan, pilihan penyedia penyimpanan, ID akun Dropbox Anda (jika Dropbox ditautkan), status pengaturan enkripsi, status langganan, pengenal yang digunakan oleh pemroses pembayaran kami (Stripe) untuk mengelola langganan Anda, dan penghitung penggunaan fitur AI per pengguna. Pembayaran diproses oleh penyedia pembayaran kami (Stripe untuk web, Apple In-App Purchase di iOS, Google Play Billing di Android); kami tidak menyimpan detail lengkap kartu pembayaran Anda di server kami."
       },
       "encryption": {
         "title": "Enkripsi Ujung-ke-Ujung",
@@ -2293,7 +2306,7 @@
       },
       "zeroKnowledge": {
         "title": "Arsitektur Zero-Knowledge",
-        "content": "Arsitektur zero-knowledge kami berlaku untuk konten jurnal Anda yang dienkripsi ujung-ke-ujung: dengan enkripsi E2E aktif, hanya Anda yang memiliki kata sandi yang diperlukan untuk mendekripsi data Anda, dan kami tidak dapat mengakses atau membacanya. Informasi akun yang diperlukan untuk menjalankan layanan — seperti alamat email Anda, nama tampilan, pilihan penyedia penyimpanan, status langganan, dan penghitung penggunaan AI — secara wajar dapat kami baca. Jika Anda menggunakan fitur AI opsional, teks yang relevan didekripsi di perangkat Anda dan dikirim seperti yang dijelaskan dalam bagian \"Fitur AI dan Pemrosesan\" kami di bawah ini."
+        "content": "Arsitektur zero-knowledge kami berlaku untuk konten jurnal Anda yang dienkripsi ujung-ke-ujung: dengan enkripsi E2E aktif, hanya Anda yang memiliki kata sandi yang diperlukan untuk mendekripsi data Anda, dan kami tidak dapat mengakses atau membacanya. Informasi akun yang diperlukan untuk menjalankan layanan — seperti alamat email Anda, nama tampilan, pilihan penyedia penyimpanan, ID akun Dropbox (jika Dropbox ditautkan), status langganan, dan penghitung penggunaan AI — secara wajar dapat kami baca. Jika Anda menggunakan fitur AI opsional, teks yang relevan didekripsi di perangkat Anda dan dikirim seperti yang dijelaskan dalam bagian \"Fitur AI dan Pemrosesan\" kami di bawah ini."
       },
       "thirdParty": {
         "title": "Layanan Pihak Ketiga",
@@ -2313,11 +2326,11 @@
       },
       "retention": {
         "title": "Retensi Data",
-        "content": "Data jurnal Anda tetap di penyimpanan cloud Anda hingga Anda menghapusnya. Informasi akun yang disimpan di server kami dipertahankan selama akun Anda aktif. Saat Anda menghapus akun Anda, kami segera menghapus profil Anda, catatan langganan, penghitung penggunaan AI, dan data autentikasi dari sistem kami. Catatan transaksi yang dimiliki oleh pemroses pembayaran kami (Stripe, Apple, Google) disimpan oleh mereka berdasarkan kebijakan mereka sendiri dan hukum yang berlaku; Anda dapat meminta akses atau penghapusan catatan tersebut langsung dengan penyedia yang relevan."
+        "content": "Data jurnal Anda tetap di penyimpanan cloud Anda hingga Anda menghapusnya. Informasi akun yang disimpan di server kami dipertahankan selama akun Anda aktif. Saat Anda menghapus akun Anda, kami segera menghapus profil Anda, catatan langganan, penghitung penggunaan AI, ID akun Dropbox yang tersimpan, dan data autentikasi dari sistem kami. Selama akun Anda belum dihapus, ID akun Dropbox tersebut tetap tersimpan meskipun Dropbox tidak lagi terhubung. Catatan transaksi yang dimiliki oleh pemroses pembayaran kami (Stripe, Apple, Google) disimpan oleh mereka berdasarkan kebijakan mereka sendiri dan hukum yang berlaku; Anda dapat meminta akses atau penghapusan catatan tersebut langsung dengan penyedia yang relevan."
       },
       "accountDeletion": {
         "title": "Penghapusan Akun",
-        "content": "Anda dapat menghapus akun Anda kapan saja melalui Pengaturan dalam aplikasi atau dengan menghubungi kami di {{companyEmail}}. Penghapusan akun menghapus profil, langganan, penghitung penggunaan AI, dan data autentikasi Anda dari sistem kami. Data jurnal di penyimpanan cloud Anda tetap berada di bawah kendali Anda dan dapat dihapus di sana oleh Anda."
+        "content": "Anda dapat menghapus akun Anda kapan saja melalui Pengaturan dalam aplikasi atau dengan menghubungi kami di {{companyEmail}}. Penghapusan akun menghapus profil, langganan, penghitung penggunaan AI, ID akun Dropbox yang tersimpan, dan data autentikasi Anda dari sistem kami. Memutuskan koneksi Dropbox saja tidak menghapus ID tersebut. Data jurnal di penyimpanan cloud Anda tetap berada di bawah kendali Anda dan dapat dihapus di sana oleh Anda."
       },
       "legalBasis": {
         "title": "Dasar Hukum Pemrosesan",

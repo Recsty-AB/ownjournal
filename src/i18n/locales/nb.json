@@ -956,6 +956,19 @@
     "googleDevInstructions": "Konfigurer VITE_GOOGLE_CLIENT_ID i .env-filen",
     "googleSimpleModeWarning": "Påloggingsopplysninger lagres ukryptert i enkel modus",
     "dropbox": "Dropbox",
+    "dropboxAccount": {
+      "title": "En annen Dropbox-konto",
+      "owner": "Dagboken på denne enheten er knyttet til Dropbox-kontoen {{owner}}.",
+      "linkTitle": "Vil du koble denne dagboken til Dropbox?",
+      "linkHint": "Innleggene i dagboken på denne enheten kan da synkroniseres med Dropbox-kontoen {{account}}.",
+      "linkLabel": "Koble til",
+      "selected": "Du har valgt Dropbox-kontoen {{account}}.",
+      "switchLabel": "Bytt konto",
+      "switchHint": "Den valgte kontoen får en egen dagbok på denne enheten. Dagboken du har nå, holdes atskilt.",
+      "moveLabel": "Flytt dagboken",
+      "moveHint": "Innleggene på denne enheten synkroniseres med den valgte kontoen. De gamle Dropbox-filene blir liggende i den opprinnelige kontoen.",
+      "reconnect": "Når appen er lastet inn på nytt, må du kanskje koble til Dropbox igjen for å fullføre."
+    },
     "dropboxDesc": "Synkroniser krypterte dagbokinnlegg med Dropbox.",
     "connectDropbox": "Koble til Dropbox",
     "dropboxConnected": "Koblet til Dropbox",
@@ -2306,7 +2319,7 @@
     },
     "privacy": {
       "title": "Personvernerklæring",
-      "lastUpdatedDate": "november 2026",
+      "lastUpdatedDate": "desember 2026",
       "intro": {
         "title": "Introduksjon",
         "content": "Personvernet ditt er viktig for oss. OwnJournal drives av {{companyName}}, et selskap registrert i {{companyCountry}}. Denne personvernerklæringen forklarer hvordan OwnJournal samler inn, bruker og beskytter informasjonen din. Vi designet OwnJournal med personvern som et kjerneprinsipp."
@@ -2317,15 +2330,15 @@
       },
       "collection": {
         "title": "Informasjon vi samler inn",
-        "content": "De personopplysningene vi samler inn er minimale. I forbindelse med kontoen din samler vi inn: e-postadressen din, visningsnavnet ditt (hvis det oppgis av en ekstern autentiseringsleverandør som Google eller Apple) og – når du kobler til skylagring – en oppføring av hvilken leverandør du har valgt. For å drive dagboktjenesten lagrer vi en liten mengde tilstandsinformasjon på serverne våre – om krypteringsoppsettet ditt er fullført, abonnementsstatusen din og identifikatorene betalingsleverandøren vår (Stripe) trenger for å administrere abonnementet ditt. For å overvåke rimelig bruk av valgfrie AI-funksjoner registrerer vi brukstellere per bruker (typen analyse som er utført, et tidsstempel, AI-modellen som ble brukt og omfanget av AI-behandlingen målt i tokens; for funksjoner som gjelder ett enkelt innlegg, også innleggets identifikator; aldri innholdet i innleggene dine). For diktering registrerer telleren også lengden på hvert transkribert opptak i sekunder; selve opptaket lagres aldri. Autentiseringsbackenden vår lagrer også standard øktmetadata som tidsstempler for innlogging. Visningsnavn brukes kun til å tilpasse opplevelsen din i appen og gjøres aldri offentlige. For å vise abonnementspriser i din lokale valuta kan vi kort slå opp landet som er knyttet til IP-adressen din; bare den resulterende landkoden brukes, den kobles ikke til kontoen din, og vi lagrer ikke IP-adressen din. Vi bruker ikke tredjeparts analysetjenester, reklame-SDK-er eller sporere på tvers av apper. Når du bruker ende-til-ende-kryptering (E2E), krypteres dagbokinnholdet ditt på enheten din, og vi kan ikke lese det. I enkel modus synkroniseres dagbokdataene dine til den valgte skytjenesten uten ende-til-ende-kryptering. Enkel modus er ment for bekvemmelighet og kan redusere personvernet sammenlignet med E2E-modus; dataene dine forblir beskyttet av skyleverandørens standard sikkerhetstiltak."
+        "content": "De personopplysningene vi samler inn er minimale. I forbindelse med kontoen din samler vi inn: e-postadressen din, visningsnavnet ditt (hvis det oppgis av en ekstern autentiseringsleverandør som Google eller Apple) og – når du kobler til skylagring – en oppføring av hvilken leverandør du har valgt. Hvis du kobler til Dropbox, lagrer vi også ID-en til Dropbox-kontoen din sammen med bruker-ID-en din i OwnJournal. Dropbox-ID-en er en kode som Dropbox har tildelt kontoen, ikke e-postadressen eller navnet ditt hos Dropbox. Navn på Dropbox-kontoen, som visningsnavnet eller teamnavnet, lagres bare på enheten din. For å drive dagboktjenesten lagrer vi en liten mengde tilstandsinformasjon på serverne våre – om krypteringsoppsettet ditt er fullført, abonnementsstatusen din og identifikatorene betalingsleverandøren vår (Stripe) trenger for å administrere abonnementet ditt. For å overvåke rimelig bruk av valgfrie AI-funksjoner registrerer vi brukstellere per bruker (typen analyse som er utført, et tidsstempel, AI-modellen som ble brukt og omfanget av AI-behandlingen målt i tokens; for funksjoner som gjelder ett enkelt innlegg, også innleggets identifikator; aldri innholdet i innleggene dine). For diktering registrerer telleren også lengden på hvert transkribert opptak i sekunder; selve opptaket lagres aldri. Autentiseringsbackenden vår lagrer også standard øktmetadata som tidsstempler for innlogging. Visningsnavn brukes kun til å tilpasse opplevelsen din i appen og gjøres aldri offentlige. For å vise abonnementspriser i din lokale valuta kan vi kort slå opp landet som er knyttet til IP-adressen din; bare den resulterende landkoden brukes, den kobles ikke til kontoen din, og vi lagrer ikke IP-adressen din. Vi bruker ikke tredjeparts analysetjenester, reklame-SDK-er eller sporere på tvers av apper. Når du bruker ende-til-ende-kryptering (E2E), krypteres dagbokinnholdet ditt på enheten din, og vi kan ikke lese det. I enkel modus synkroniseres dagbokdataene dine til den valgte skytjenesten uten ende-til-ende-kryptering. Enkel modus er ment for bekvemmelighet og kan redusere personvernet sammenlignet med E2E-modus; dataene dine forblir beskyttet av skyleverandørens standard sikkerhetstiltak."
       },
       "usage": {
         "title": "Hvordan vi bruker informasjon",
-        "content": "Vi bruker informasjonen vi samler inn til følgende formål: e-postadressen din for kontoautentisering og viktige tjenestemeldinger; visningsnavnet ditt for å tilpasse opplevelsen din i appen; valget ditt av lagringsleverandør og status for krypteringsoppsett for å koble deg til riktig konto og gjenoppta synkronisering; abonnementsstatusen din for å gi eller begrense tilgang til betalte funksjoner; identifikatorene betalingsleverandøren vår (Stripe) bruker til å administrere abonnementet ditt; og AI-brukstellere for å håndheve grenser for rimelig bruk av valgfrie AI-funksjoner. Vi selger ikke personopplysningene dine og deler dem ikke med tredjeparter for markedsføringsformål."
+        "content": "Vi bruker informasjonen vi samler inn til følgende formål: e-postadressen din for kontoautentisering og viktige tjenestemeldinger; visningsnavnet ditt for å tilpasse opplevelsen din i appen; valget ditt av lagringsleverandør og status for krypteringsoppsett for å koble deg til riktig konto og gjenoppta synkronisering; ID-en til Dropbox-kontoen din for å varsle deg på en ny enhet før appen synkroniserer med en annen Dropbox-konto; abonnementsstatusen din for å gi eller begrense tilgang til betalte funksjoner; identifikatorene betalingsleverandøren vår (Stripe) bruker til å administrere abonnementet ditt; og AI-brukstellere for å håndheve grenser for rimelig bruk av valgfrie AI-funksjoner. Vi selger ikke personopplysningene dine og deler dem ikke med tredjeparter for markedsføringsformål."
       },
       "storage": {
         "title": "Datalagring",
-        "content": "Dagbokinnleggene dine lagres hos skylagringsleverandøren du velger (Google Drive, Dropbox, Nextcloud eller iCloud Drive) – ikke på våre servere. Du beholder full kontroll over hvor dataene dine lagres. På våre servere (drevet via vår autentiserings- og databasebackend) lagrer vi bare den informasjonen som trengs for å drive tjenesten: autentiseringsdetaljene dine, visningsnavn, valg av lagringsleverandør, status for krypteringsoppsett, abonnementsstatus, identifikatorene betalingsleverandøren vår (Stripe) bruker til å administrere abonnementet ditt, og brukstellere for AI-funksjoner per bruker. Betalinger håndteres av betalingsleverandørene våre (Stripe for nett, Apple In-App Purchase på iOS, Google Play Billing på Android); vi lagrer ikke fullstendige betalingskortdetaljer på våre servere."
+        "content": "Dagbokinnleggene dine lagres hos skylagringsleverandøren du velger (Google Drive, Dropbox, Nextcloud eller iCloud Drive) – ikke på våre servere. Du beholder full kontroll over hvor dataene dine lagres. På våre servere (drevet via vår autentiserings- og databasebackend) lagrer vi bare den informasjonen som trengs for å drive tjenesten: autentiseringsdetaljene dine, visningsnavn, valg av lagringsleverandør (og ID-en til Dropbox-kontoen din hvis du har koblet til Dropbox), status for krypteringsoppsett, abonnementsstatus, identifikatorene betalingsleverandøren vår (Stripe) bruker til å administrere abonnementet ditt, og brukstellere for AI-funksjoner per bruker. Betalinger håndteres av betalingsleverandørene våre (Stripe for nett, Apple In-App Purchase på iOS, Google Play Billing på Android); vi lagrer ikke fullstendige betalingskortdetaljer på våre servere."
       },
       "encryption": {
         "title": "Ende-til-ende-kryptering",
@@ -2333,7 +2346,7 @@
       },
       "zeroKnowledge": {
         "title": "Zero Knowledge-arkitektur",
-        "content": "Vår Zero Knowledge-arkitektur gjelder for ditt ende-til-ende-krypterte dagbokinnhold: med E2E-kryptering aktivert er det bare du som har passordet som trengs for å dekryptere dataene dine, og vi kan ikke få tilgang til eller lese dem. Kontoinformasjon som er nødvendig for å drive tjenesten – som e-postadressen din, visningsnavn, valg av lagringsleverandør, abonnementsstatus og AI-brukstellere – er nødvendigvis lesbar for oss. Hvis du bruker valgfrie AI-funksjoner, dekrypteres den relevante teksten på enheten din og sendes som beskrevet i avsnittet «AI-funksjoner og behandling» nedenfor."
+        "content": "Vår Zero Knowledge-arkitektur gjelder for ditt ende-til-ende-krypterte dagbokinnhold: med E2E-kryptering aktivert er det bare du som har passordet som trengs for å dekryptere dataene dine, og vi kan ikke få tilgang til eller lese dem. Kontoinformasjon som er nødvendig for å drive tjenesten – som e-postadressen din, visningsnavn, valg av lagringsleverandør, ID-en til Dropbox-kontoen din (hvis du har koblet til Dropbox), abonnementsstatus og AI-brukstellere – er nødvendigvis lesbar for oss. Dropbox-ID-en er ikke en del av det krypterte dagbokinnholdet. Hvis du bruker valgfrie AI-funksjoner, dekrypteres den relevante teksten på enheten din og sendes som beskrevet i avsnittet «AI-funksjoner og behandling» nedenfor."
       },
       "thirdParty": {
         "title": "Tredjepartstjenester",
@@ -2353,11 +2366,11 @@
       },
       "retention": {
         "title": "Lagringstid",
-        "content": "Dagbokdataene dine forblir i skylagringen din til du sletter dem. Kontoinformasjon lagret på serverne våre oppbevares så lenge kontoen din er aktiv. Når du sletter kontoen din, sletter vi umiddelbart profilen, abonnementsoppføringen, AI-brukstellere og autentiseringsdata fra systemene våre. Transaksjonsoppføringer som oppbevares av betalingsleverandørene våre (Stripe, Apple, Google) oppbevares av dem i henhold til deres egne retningslinjer og gjeldende lovgivning; du kan be om tilgang til eller sletting av slike oppføringer direkte hos den aktuelle leverandøren."
+        "content": "Dagbokdataene dine forblir i skylagringen din til du sletter dem. Kontoinformasjon lagret på serverne våre oppbevares så lenge kontoen din er aktiv. Når du sletter kontoen din, sletter vi umiddelbart profilen, abonnementsoppføringen, AI-brukstellere, en eventuell lagret ID til Dropbox-kontoen din og autentiseringsdata fra systemene våre. Har du koblet fra Dropbox, blir ID-en likevel liggende til du sletter OwnJournal-kontoen. Transaksjonsoppføringer som oppbevares av betalingsleverandørene våre (Stripe, Apple, Google) oppbevares av dem i henhold til deres egne retningslinjer og gjeldende lovgivning; du kan be om tilgang til eller sletting av slike oppføringer direkte hos den aktuelle leverandøren."
       },
       "accountDeletion": {
         "title": "Sletting av konto",
-        "content": "Du kan slette kontoen din når som helst via Innstillinger i appen eller ved å kontakte oss på {{companyEmail}}. Sletting av kontoen fjerner profilen, abonnementet, AI-brukstellere og autentiseringsdata fra systemene våre. Dagbokdata i skylagringen din forblir under din kontroll og kan slettes der av deg."
+        "content": "Du kan slette kontoen din når som helst via Innstillinger i appen eller ved å kontakte oss på {{companyEmail}}. Sletting av kontoen fjerner profilen, abonnementet, AI-brukstellere, en eventuell lagret ID til Dropbox-kontoen din og autentiseringsdata fra systemene våre. Å koble fra Dropbox sletter ikke denne ID-en. Dagbokdata i skylagringen din forblir under din kontroll og kan slettes der av deg."
       },
       "legalBasis": {
         "title": "Rettslig grunnlag for behandling",

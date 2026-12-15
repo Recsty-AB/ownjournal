@@ -1047,7 +1047,7 @@ export const GoogleDriveSync = ({ onConfigChange, masterKey, onRequirePassword, 
 
   const handleDisconnect = async () => {
     // Check for pending uploads and warn user
-    const pendingCount = cloudStorageService.getUploadQueueSize();
+    const pendingCount = cloudStorageService.getUploadQueueSize('Google Drive');
     if (pendingCount > 0) {
       const confirmed = window.confirm(
         t('storage.pendingUploadsWarning', { count: pendingCount })

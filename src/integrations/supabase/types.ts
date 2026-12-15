@@ -53,6 +53,12 @@ export type Database = {
         }
         Relationships: []
       }
+      dropbox_journals: {
+        Row: { user_id: string; account_id: string }
+        Insert: { user_id: string; account_id: string }
+        Update: { account_id?: string }
+        Relationships: []
+      }
       profiles: {
         Row: {
           created_at: string

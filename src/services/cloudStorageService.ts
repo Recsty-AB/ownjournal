@@ -262,8 +262,8 @@ export class CloudStorageService {
   /**
    * Get the current upload queue size (for debugging/UI)
    */
-  public getUploadQueueSize(): number {
-    return uploadQueue.getQueueSize();
+  public getUploadQueueSize(name?: string): number {
+    return name ? uploadQueue.getQueueSize(connectionStateManager.getProvider(name)) : uploadQueue.getQueueSize();
   }
 
   /**

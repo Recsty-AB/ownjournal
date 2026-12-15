@@ -121,10 +121,9 @@ export const decryptData = async (encryptedData: ArrayBuffer, key: CryptoKey, iv
 };
 
 // IndexedDB utilities for offline storage
-export const openDB = (): Promise<IDBDatabase> => {
+export const openDB = (dbName = userScopedDBName('JournalDB')): Promise<IDBDatabase> => {
   // Use user-scoped DB name so each account has isolated local storage.
   // Falls back to plain 'JournalDB' before auth resolves (pre-login reads).
-  const dbName = userScopedDBName('JournalDB');
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(dbName, 2); // Bump version for ai_cache store
     

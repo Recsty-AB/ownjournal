@@ -42,7 +42,7 @@ Pointers to non-obvious load-bearing modules — not a catalogue. Other services
 | File | Purpose |
 |------|---------|
 | `encryption.ts` | PBKDF2 key derivation, AES-GCM encrypt/decrypt, master key generation |
-| `userScope.ts` | Per-user localStorage/IndexedDB isolation (`u:{userId}:{key}` prefix) |
+| `userScope.ts` | User and journal isolation for localStorage and IndexedDB |
 | `validation.ts` | Zod schemas for entries, tags, auth (passwords 6+ chars, titles <200 chars, content <50k chars) |
 | `cloudErrorCodes.ts` | Unified `CloudErrorCode` enum for cross-provider error handling |
 | `oauth.ts` | PKCE utilities (code verifier/challenge, state parameter) |
@@ -71,9 +71,9 @@ All providers implement the `CloudProvider` interface (`src/types/cloudProvider.
 - **Conflict resolution**: Last-write-wins with timestamp tolerance
 
 ### User Scope Isolation
-- All localStorage keys prefixed with `u:{userId}:{key}` (see `src/utils/userScope.ts`)
-- IndexedDB databases named `{baseName}_{userId}`
-- Prevents cross-user data leakage on shared devices
+- Use `scopedKey` and `userScopedDBName` in `src/utils/userScope.ts`. Journal keys use `u:{scope}:{key}` and databases use `{baseName}_{scope}`.
+- The original journal keeps `{userId}` as its scope. A separate Dropbox journal uses `{userId}:journal:{URL-encoded Dropbox account ID}`. Usage limits remain per user.
+- `u:{userId}:activeJournal` selects the journal at sign-in. Keep each tab on its original scope until reload so a background task cannot cross journals. Disconnect retains the owner record.
 
 ### Single Source of Truth Pattern
 - `storageServiceV2` owns entry state, encryption keys, and cloud sync

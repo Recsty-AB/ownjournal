@@ -1,6 +1,8 @@
 // Dropbox API service with proper token management and retry logic
 import { CloudCredentialStorage, type DropboxCredentials } from '@/utils/cloudCredentialStorage';
 import { SimpleModeCredentialStorage } from '@/utils/simpleModeCredentialStorage';
+import { checkDropboxJournal } from './dropboxJournal';
+import { assertDropboxOwner, dropboxSession, invalidateDropboxSession, revokeDropboxToken, verifyDropboxAccount } from '@/utils/dropboxAccount';
 import { isE2EEnabled } from '@/utils/encryptionModeStorage';
 import { retryWithBackoff, sanitizeFileName, getApiErrorDetails } from '@/utils/cloudRetry';
 import { RequestThrottler } from '@/utils/requestThrottler';
@@ -94,177 +96,166 @@ export class DropboxService implements CloudProvider {
     return { errorTag, errorSummary, isNotFound, isConflict, isRateLimit };
   }
 
-  async connect(credentials: DropboxCredentials, masterKey: CryptoKey | null = null): Promise<void> {
-    this.credentials = credentials;
-    this.masterKey = masterKey;
+  private session: ReturnType<typeof dropboxSession> | null = null;
+
+  get accountId() {
+    return this.credentials?.accountId;
+  }
+
+  assertCurrentAccount() {
+    if (!this.isConnected || !this.session) throw new Error('Dropbox not connected');
+    this.session.check();
+    assertDropboxOwner(this.accountId);
+  }
+
+  async connect(
+    credentials: DropboxCredentials, masterKey: CryptoKey | null = null,
+    restoring = true, session = dropboxSession(),
+  ): Promise<void> {
+    // One instance per authorization. An upload may still be throttled or
+    // retrying on the old instance when a new one is registered.
+    if (this.session) throw new Error('Dropbox service already used');
+    this.session = session;
+    session.check();
+    const candidate = credentials.expiresAt <= Date.now() + 300_000
+      ? await this.renew(credentials) : { ...credentials };
+    const account = await verifyDropboxAccount(candidate.accessToken, candidate.accountId);
+    candidate.accountId = account.id;
+    await checkDropboxJournal(session, candidate, restoring, account.label,
+      key => this.checkMoveTarget(candidate, key),
+      () => this.activate(candidate, masterKey));
+  }
+
+  private async activate(candidate: DropboxCredentials, masterKey: CryptoKey | null) {
+    this.session.check();
+    this.credentials = candidate;
     this.isConnected = true;
-    
-    // NOTE: Credential saving is handled by the caller (DropboxSync component or connectionStateManager)
-    // Removing duplicate save here to prevent mode mismatch issues where credentials
-    // get saved to the wrong storage (simple vs E2E) during auto-reconnection
+    try {
+      await this.persist(masterKey);
+    } catch (error) {
+      this.isConnected = false;
+      throw error;
+    }
   }
 
-  async disconnect(): Promise<void> {
-    // PRIVACY: Revoke token on Dropbox's side
-    if (this.credentials?.accessToken) {
-      try {
-        await fetch('https://api.dropboxapi.com/2/auth/token/revoke', {
-          method: 'POST',
-          headers: {
-            'Authorization': `Bearer ${this.credentials.accessToken}`,
-          },
-        });
-      } catch (error) {
-        // Non-critical: log but don't throw
-        if (this.shouldLog()) {
-          console.warn('Failed to revoke Dropbox token:', error);
-        }
-      }
-    }
-    
-    // CRITICAL: Remove credentials from storage (both E2E and Simple modes)
-    if (isE2EEnabled() && this.masterKey) {
-      try {
-        await CloudCredentialStorage.removeCredentials('dropbox', this.masterKey);
-      } catch (error) {
-        if (this.shouldLog()) {
-          console.warn('Failed to remove encrypted Dropbox credentials:', error);
-        }
-      }
-    } else {
+  // Deferred E2E onboarding connects before the key can be derived. Never
+  // downgrade to plaintext storage, including during a background refresh.
+  async persist(masterKey: CryptoKey | null) {
+    this.assertCurrentAccount();
+    this.masterKey = masterKey;
+    if (isE2EEnabled()) {
+      if (!masterKey) return;
+      await CloudCredentialStorage.saveCredentials(this.credentials, masterKey);
+      this.assertCurrentAccount();
       SimpleModeCredentialStorage.clearDropboxCredentials();
-    }
-    
-    // Clear sensitive data from memory
-    this.credentials = null;
-    this.masterKey = null;
-    this.isConnected = false;
-  }
-
-  private async ensureValidToken(): Promise<string> {
-    if (!this.credentials) throw new Error('Dropbox not connected');
-
-    // Check if refresh already in progress
-    if (this.refreshPromise) {
-      await this.refreshPromise;
-      return this.credentials!.accessToken;
-    }
-
-    // Check if token needs refresh (5 min buffer)
-    const expiresIn = this.credentials.expiresAt - Date.now();
-    if (expiresIn < 5 * 60 * 1000) {
-      this.refreshPromise = this.refreshToken();
-      try {
-        await this.refreshPromise;
-      } finally {
-        this.refreshPromise = null;
-      }
-    }
-
-    return this.credentials.accessToken;
-  }
-
-  private async refreshToken(): Promise<void> {
-    // CONCURRENCY: Check if refresh already in progress (prevent race condition)
-    if (this.refreshPromise) {
-      await this.refreshPromise;
-      return;
-    }
-    
-    if (!this.credentials) {
-      throw new Error('Cannot refresh: missing credentials');
-    }
-
-    const clientId = oauthConfig.dropbox.clientId;
-
-    if (!isDropboxConfigured()) {
-      throw new Error('Dropbox OAuth not configured - missing client ID');
-    }
-
-    // Note: Refresh token request does NOT require client secret when using PKCE
-    const response = await fetch('https://api.dropboxapi.com/oauth2/token', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        client_id: clientId,
-        refresh_token: this.credentials.refreshToken,
-        grant_type: 'refresh_token',
-      }),
-    });
-
-    if (!response.ok) {
-      const error = await getApiErrorDetails(response);
-      
-      // CRITICAL: Handle invalid/expired refresh token (400/401) by forcing disconnect
-      if (response.status === 400 || response.status === 401) {
-        if (this.shouldLog()) {
-          console.error('🔴 Dropbox token refresh failed with auth error - credentials are invalid');
-        }
-        // Clear invalid credentials from storage
-        await this.forceCleanup();
-        throw new Error(`INVALID_CREDENTIALS: ${error}`);
-      }
-      
-      throw new Error(`Token refresh failed (${response.status}): ${error}`);
-    }
-
-    const data = await response.json();
-    
-    // Validate response
-    if (!data.access_token || !data.expires_in) {
-      throw new Error('Invalid token refresh response');
-    }
-    
-    this.credentials = {
-      provider: 'dropbox',
-      accessToken: data.access_token,
-      refreshToken: this.credentials.refreshToken, // Keep existing refresh token
-      expiresAt: Date.now() + (data.expires_in * 1000),
-    };
-
-    // Save updated credentials based on encryption mode
-    if (isE2EEnabled() && this.masterKey) {
-      await CloudCredentialStorage.saveCredentials(this.credentials, this.masterKey);
     } else {
       SimpleModeCredentialStorage.saveDropboxCredentials(this.credentials);
     }
   }
 
-  private async apiCall(url: string, options: RequestInit = {}): Promise<Response> {
-    const token = await this.ensureValidToken();
-    
-    const response = await retryWithBackoff(async () => {
-      const res = await fetch(url, {
-        ...options,
-        headers: {
-          'Authorization': `Bearer ${token}`,
-          ...options.headers,
-        },
-      });
+  async disconnect(): Promise<void> {
+    if (!this.credentials) return;
+    this.session.check();
+    assertDropboxOwner(this.accountId);
+    invalidateDropboxSession();
+    const { accessToken } = this.credentials;
+    CloudCredentialStorage.clearCredentials('dropbox');
+    SimpleModeCredentialStorage.clearDropboxCredentials();
+    this.credentials = null;
+    this.masterKey = null;
+    this.isConnected = false;
+    // Do not touch storage after awaiting revocation. Another tab may already
+    // have reconnected.
+    await revokeDropboxToken(accessToken);
+  }
 
-      // BUG FIX: Only refresh on 401 if not already refreshing
-      // Prevents race condition with multiple concurrent 401 responses
-      if (res.status === 401 && !this.refreshPromise) {
-        await this.refreshToken();
-        const newToken = await this.ensureValidToken();
-        return fetch(url, {
-          ...options,
-          headers: {
-            'Authorization': `Bearer ${newToken}`,
-            ...options.headers,
-          },
-        });
-      }
-
-      return res;
-    }, {
-      shouldRetry: (error) => {
-        const status = error?.status;
-        return !status || status >= 500 || status === 429;
-      },
+  private async renew(current: DropboxCredentials): Promise<DropboxCredentials> {
+    if (!isDropboxConfigured()) throw new Error('Dropbox OAuth not configured');
+    const response = await fetch('https://api.dropboxapi.com/oauth2/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id: oauthConfig.dropbox.clientId,
+        refresh_token: current.refreshToken,
+        grant_type: 'refresh_token',
+      }),
     });
+    this.session.check();
+    if (!response.ok) throw new Error(`Dropbox refresh failed (${response.status})`);
+    const data = await response.json();
+    if (!data.access_token || !data.expires_in ||
+        (current.accountId && data.account_id !== undefined && data.account_id !== current.accountId)) {
+      throw new Error('Invalid Dropbox refresh response');
+    }
+    return {
+      ...current,
+      accountId: current.accountId ?? data.account_id,
+      accessToken: data.access_token,
+      refreshToken: data.refresh_token || current.refreshToken,
+      expiresAt: Date.now() + data.expires_in * 1000,
+    };
+  }
 
-    return response;
+  private async refreshToken() {
+    const next = await this.renew(this.credentials);
+    await verifyDropboxAccount(next.accessToken, this.accountId);
+    this.assertCurrentAccount();
+    this.credentials = next;
+    await this.persist(this.masterKey);
+  }
+
+  private async ensureValidToken(rejected?: string): Promise<string> {
+    this.assertCurrentAccount();
+    if (this.credentials.accessToken === rejected || this.credentials.expiresAt <= Date.now() + 300_000) {
+      this.refreshPromise ??= this.refreshToken().finally(() => { this.refreshPromise = null; });
+    }
+    if (this.refreshPromise) await this.refreshPromise;
+    this.assertCurrentAccount();
+    return this.credentials.accessToken;
+  }
+
+  private async apiCall(url: string, options: RequestInit = {}): Promise<Response> {
+    const send = async (rejected?: string) => {
+      const token = await this.ensureValidToken(rejected);
+      this.assertCurrentAccount();
+      const response = await fetch(url, {
+        ...options,
+        headers: { ...options.headers, Authorization: `Bearer ${token}` },
+      });
+      this.assertCurrentAccount();
+      return { response, token };
+    };
+    return retryWithBackoff(async () => {
+      const { response, token } = await send();
+      return response.status === 401 ? (await send(token)).response : response;
+    }, {
+      shouldRetry: error => !error?.status || error.status >= 500 || error.status === 429,
+    });
+  }
+
+  // Read only, after the user chose Move. Never replace another journal's
+  // encryption key or mix encrypted entries with a Simple journal.
+  private async checkMoveTarget(candidate: DropboxCredentials, key?: string) {
+    const headers = { Authorization: `Bearer ${candidate.accessToken}` };
+    const response = await fetch('https://content.dropboxapi.com/2/files/download', {
+      method: 'POST',
+      headers: { ...headers, 'Dropbox-API-Arg': JSON.stringify({ path: '/encryption-key.json' }) },
+    });
+    if (response.ok) {
+      if (!key || await response.text() !== key) throw new Error('Different journal encryption key');
+    } else {
+      if (response.status !== 409 || !(await response.text()).includes('not_found')) {
+        throw new Error('Cannot check destination encryption');
+      }
+      if (!key) return;
+      const list = await fetch('https://api.dropboxapi.com/2/files/list_folder', {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: '/entries' }),
+      });
+      if (list.status === 409 && (await list.text()).includes('not_found')) return;
+      if (!list.ok || (await list.json()).entries.length) throw new Error('Destination journal is not empty');
+    }
   }
 
   /**
@@ -756,53 +747,39 @@ export class DropboxService implements CloudProvider {
     }
   }
 
-  // Force cleanup of all credentials - used when tokens are invalid
-  private async forceCleanup(): Promise<void> {
-    if (this.shouldLog()) {
-      console.log('🧹 Dropbox: Force cleaning up invalid credentials');
-    }
-    
-    // Clear from both storage systems
-    CloudCredentialStorage.clearCredentials('dropbox');
-    SimpleModeCredentialStorage.clearDropboxCredentials();
-    
-    // Clear memory state
-    this.credentials = null;
-    this.masterKey = null;
-    this.isConnected = false;
-  }
-
-  // Check if credentials are valid (for external validation)
-  async validateConnection(): Promise<boolean> {
-    if (!this.credentials) return false;
-    
-    try {
-      // Try to get account info - lightweight API call
-      const token = await this.ensureValidToken();
-      const response = await fetch('https://api.dropboxapi.com/2/users/get_current_account', {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${token}`,
-        },
-      });
-      
-      if (!response.ok) {
-        if (response.status === 401 || response.status === 400) {
-          await this.forceCleanup();
-          return false;
-        }
-      }
-      
-      return response.ok;
-    } catch (error) {
-      if (error instanceof Error && error.message.includes('INVALID_CREDENTIALS')) {
-        return false;
-      }
-      // Network errors shouldn't invalidate credentials
-      return this.isConnected;
-    }
-  }
 }
 
-// Singleton instance for debug logging toggle from UI
-export const dropboxService = new DropboxService();
+// Startup and Settings can mount concurrently. Resolve a legacy token only
+// once and migrate the Simple fallback only after verification succeeds.
+let restoring: {
+  session: ReturnType<typeof dropboxSession>;
+  key: CryptoKey | null;
+  pending: Promise<DropboxService | null>;
+} | null = null;
+
+export async function restoreDropbox(key: CryptoKey | null = null): Promise<DropboxService | null> {
+  const session = dropboxSession();
+  const e2e = isE2EEnabled();
+  if (e2e && !key) return null;
+  if (restoring && restoring.session.user === session.user && restoring.session.slot === session.slot &&
+      restoring.session.generation === session.generation && restoring.key === key) {
+    return restoring.pending;
+  }
+  const pending = (async () => {
+    const encrypted = e2e && CloudCredentialStorage.hasCredentials('dropbox');
+    const credentials = encrypted
+      ? await CloudCredentialStorage.loadCredentials<DropboxCredentials>('dropbox', key)
+      : SimpleModeCredentialStorage.loadDropboxCredentials();
+    if (encrypted && !credentials) throw new Error('Cannot unlock Dropbox credentials');
+    if (!credentials) return null;
+    const service = new DropboxService();
+    await service.connect(credentials, key, true, session);
+    return service;
+  })();
+  restoring = { session, key, pending };
+  try {
+    return await pending;
+  } finally {
+    if (restoring?.pending === pending) restoring = null;
+  }
+}

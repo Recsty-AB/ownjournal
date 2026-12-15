@@ -6,9 +6,11 @@
 import { CloudProvider } from '@/types/cloudProvider';
 import { connectionMonitor } from '@/utils/connectionMonitor';
 import { connectionStateManager } from '@/services/connectionStateManager';
-import { openDB, saveToIndexedDB, getFromIndexedDB } from '@/utils/pwa';
+import { getCurrentUserId, scopedKey } from '@/utils/userScope';
+import { saveToIndexedDB, getFromIndexedDB } from '@/utils/pwa';
 
 interface QueuedUpload {
+  destination: string;
   filePath: string;
   content: string;
   resolve: () => void;
@@ -20,10 +22,16 @@ interface QueuedUpload {
 
 // Persisted queue item (without promise callbacks)
 interface PersistedQueueItem {
+  destination: string;
   filePath: string;
   content: string;
   queuedAt: number;
   retryCount: number;
+}
+
+function destination(provider: CloudProvider) {
+  if (provider.name === 'Dropbox' && !provider.accountId) throw new Error('Unverified Dropbox destination');
+  return JSON.stringify([provider.name, provider.accountId]);
 }
 
 const JOURNAL_FOLDER = '/OwnJournal';
@@ -33,16 +41,16 @@ const BASE_RETRY_DELAY_MS = 1000;
 
 class UploadQueue {
   private static instance: UploadQueue;
-  private queue = new Map<string, QueuedUpload>(); // Key by filePath for deduplication
+  private queue = new Map<string, QueuedUpload>();
   private processingInterval: ReturnType<typeof setInterval> | null = null;
   private isProcessing = false;
   private readonly CHECK_INTERVAL = 500; // Check every 500ms
-  private initialized = false;
+  private scope: string | null = null;
+  private loading: Promise<void> | null = null;
   private providerChangeCleanupFn: (() => void) | null = null;
 
   private constructor() {
-    // Load persisted queue on startup
-    this.loadPersistedQueue();
+    // The singleton is constructed before auth. Restore after a provider binds.
     
     // Subscribe to provider changes for abort functionality (Phase 2)
     this.subscribeToProviderChanges();
@@ -64,6 +72,11 @@ class UploadQueue {
       // If no primary provider, pause processing but don't reject
       // Items will resume when provider reconnects
       const primary = connectionStateManager.getPrimaryProvider();
+      if (primary && getCurrentUserId()) {
+        void this.ensureLoaded().then(() => {
+          if (this.getQueueSize()) this.startProcessing();
+        });
+      }
       if (!primary && this.queue.size > 0) {
         if (import.meta.env.DEV) {
           console.log('⏸️ Upload queue paused - no primary provider');
@@ -104,9 +117,23 @@ class UploadQueue {
    * Load persisted queue from IndexedDB on startup
    * Phase 1: Persistence across page reloads
    */
-  private async loadPersistedQueue(): Promise<void> {
+  private ensureLoaded() {
+    const scope = scopedKey(PERSISTENCE_KEY);
+    if (this.scope !== scope) {
+      this.stopProcessing();
+      // Leave suspended writes persisted in the previous user's database.
+      for (const item of this.queue.values()) item.reject(new Error('Journal changed'));
+      this.queue.clear();
+      this.scope = scope;
+      this.loading = this.loadPersistedQueue(scope);
+    }
+    return this.loading;
+  }
+
+  private async loadPersistedQueue(scope: string): Promise<void> {
     try {
       const persisted = await getFromIndexedDB('settings', PERSISTENCE_KEY);
+      if (this.scope !== scope || scope !== scopedKey(PERSISTENCE_KEY)) return;
       if (persisted && Array.isArray(persisted.value)) {
         const items: PersistedQueueItem[] = persisted.value;
         
@@ -118,7 +145,11 @@ class UploadQueue {
           for (const item of items) {
             // Create restored upload with dummy promise handlers
             // These will complete silently when processed
-            this.queue.set(item.filePath, {
+            // A legacy path alone cannot prove an upload's intended account.
+            // Full sync will reconcile the journal's durable entries instead.
+            if (!item.destination) continue;
+            this.queue.set(JSON.stringify([item.destination, item.filePath]), {
+              destination: item.destination,
               filePath: item.filePath,
               content: item.content,
               queuedAt: item.queuedAt,
@@ -135,10 +166,8 @@ class UploadQueue {
           this.startProcessing();
         }
       }
-      this.initialized = true;
     } catch (error) {
       console.error('Failed to load persisted upload queue:', error);
-      this.initialized = true;
     }
   }
 
@@ -147,8 +176,10 @@ class UploadQueue {
    * Phase 1: Persistence across page reloads
    */
   private async persistQueue(): Promise<void> {
+    if (this.scope !== scopedKey(PERSISTENCE_KEY)) return;
     try {
       const items: PersistedQueueItem[] = Array.from(this.queue.values()).map(item => ({
+        destination: item.destination,
         filePath: item.filePath,
         content: item.content,
         queuedAt: item.queuedAt,
@@ -164,9 +195,16 @@ class UploadQueue {
   /**
    * Queue an upload - returns a promise that resolves when upload completes
    */
-  public queueUpload(filePath: string, content: string): Promise<void> {
+  public async queueUpload(filePath: string, content: string): Promise<void> {
+    const primary = connectionStateManager.getPrimaryProvider();
+    if (!primary || !getCurrentUserId()) throw new Error('Missing upload destination');
+    const target = destination(primary);
+    const key = JSON.stringify([target, filePath]);
+    const scope = scopedKey(PERSISTENCE_KEY);
+    await this.ensureLoaded();
+    if (scope !== scopedKey(PERSISTENCE_KEY) || scope !== this.scope) throw new Error('Journal changed');
     return new Promise((resolve, reject) => {
-      const existing = this.queue.get(filePath);
+      const existing = this.queue.get(key);
       
       if (existing) {
         // Old upload superseded by newer content - resolve old promise
@@ -176,7 +214,8 @@ class UploadQueue {
         existing.resolve();
       }
 
-      this.queue.set(filePath, {
+      this.queue.set(key, {
+        destination: target,
         filePath,
         content,
         resolve,
@@ -205,13 +244,13 @@ class UploadQueue {
     }
 
     this.processingInterval = setInterval(() => {
-      this.processQueue();
+      void this.processQueue().catch(() => this.stopProcessing());
     }, this.CHECK_INTERVAL);
   }
 
   private async processQueue(): Promise<void> {
     // Prevent concurrent processing
-    if (this.isProcessing) return;
+    if (this.isProcessing || this.scope !== scopedKey(PERSISTENCE_KEY)) return;
 
     // Phase 2: Provider health check before processing
     const primary = connectionStateManager.getPrimaryProvider();
@@ -240,7 +279,17 @@ class UploadQueue {
     }
 
     this.isProcessing = true;
+    try {
+      await this.processBatch();
+    } finally {
+      this.isProcessing = false;
+      // Writes for a different primary remain durable. Resume them when
+      // their account returns, without polling or warning on this one.
+      if (!this.getQueueSize()) this.stopProcessing();
+    }
+  }
 
+  private async processBatch() {
     if (import.meta.env.DEV) {
       console.log(`📤 Processing ${this.queue.size} queued upload(s)`);
     }
@@ -248,7 +297,8 @@ class UploadQueue {
     // Process all queued uploads
     const entries = Array.from(this.queue.entries());
     
-    for (const [filePath, item] of entries) {
+    for (const [key, item] of entries) {
+      const { filePath } = item;
       // Re-check provider is still available (may have disconnected mid-processing)
       const currentPrimary = connectionStateManager.getPrimaryProvider();
       if (!currentPrimary) {
@@ -258,6 +308,8 @@ class UploadQueue {
         break; // Stop processing, will resume when provider reconnects
       }
 
+      if (this.queue.get(key) !== item || this.scope !== scopedKey(PERSISTENCE_KEY) ||
+          item.destination !== destination(currentPrimary)) continue;
       const fullPath = this.toFullPath(filePath);
       
       try {
@@ -268,12 +320,14 @@ class UploadQueue {
           console.log(`✅ Queued upload completed: ${filePath}${item.restored ? ' (restored)' : ''}`);
         }
         
+        if (this.queue.get(key) !== item) continue;
         item.resolve();
-        this.queue.delete(filePath);
+        this.queue.delete(key);
         
         // Persist updated queue
         this.persistQueue();
       } catch (error) {
+        if (this.queue.get(key) !== item) continue;
         connectionMonitor.recordFailure(currentPrimary.name);
         
         // Phase 1: Retry logic with exponential backoff
@@ -288,7 +342,7 @@ class UploadQueue {
           }
           
           // Update queue with new retry count
-          this.queue.set(filePath, item);
+          this.queue.set(key, item);
           
           // Persist updated retry count
           this.persistQueue();
@@ -303,19 +357,12 @@ class UploadQueue {
           }
           
           item.reject(error instanceof Error ? error : new Error(String(error)));
-          this.queue.delete(filePath);
+          this.queue.delete(key);
           
           // Persist updated queue
           this.persistQueue();
         }
       }
-    }
-
-    this.isProcessing = false;
-
-    // Stop interval if queue is empty
-    if (this.queue.size === 0) {
-      this.stopProcessing();
     }
   }
 
@@ -332,29 +379,32 @@ class UploadQueue {
   /**
    * Get the current queue size (for debugging/UI)
    */
-  public getQueueSize(): number {
-    return this.queue.size;
+  public getQueueSize(provider = connectionStateManager.getPrimaryProvider()): number {
+    if (!provider || this.scope !== scopedKey(PERSISTENCE_KEY) ||
+        (provider.name === 'Dropbox' && !provider.accountId)) return 0;
+    const target = destination(provider);
+    return [...this.queue.values()].filter(item => item.destination === target).length;
   }
 
   /**
    * Get list of pending file paths (for debugging/UI)
    */
   public getPendingFiles(): string[] {
-    return Array.from(this.queue.keys());
+    return Array.from(this.queue.values(), item => item.filePath);
   }
 
   /**
    * Check if a specific file is queued
    */
   public isFileQueued(filePath: string): boolean {
-    return this.queue.has(filePath);
+    return this.getPendingFiles().includes(filePath);
   }
 
   /**
    * Get retry statistics for a specific file
    */
   public getFileRetryCount(filePath: string): number {
-    return this.queue.get(filePath)?.retryCount ?? 0;
+    return [...this.queue.values()].find(item => item.filePath === filePath)?.retryCount ?? 0;
   }
 
   /**
@@ -414,6 +464,7 @@ class UploadQueue {
    * Force process queue immediately (for testing)
    */
   public async forceProcess(): Promise<void> {
+    if (getCurrentUserId()) await this.ensureLoaded();
     await this.processQueue();
   }
 
