@@ -45,6 +45,7 @@ describe('Dropbox upload destinations', () => {
     const restarted = await start();
     await restarted.forceProcess();
     expect(primary.upload).not.toHaveBeenCalled();
+    expect(restarted.getQueueSize()).toBe(0);
     const sent = restarted.queueUpload('same', 'only-b');
     await restarted.forceProcess();
     await sent;
@@ -70,6 +71,19 @@ describe('Dropbox upload destinations', () => {
     await queue.forceProcess();
     await second;
     expect(a.upload).toHaveBeenCalledTimes(2);
+    queue.destroy();
+  });
+
+  it('recovers after a provider without a verified destination interrupts processing', async () => {
+    const queue = await start();
+    const a = primary;
+    const sent = queue.queueUpload('pending', 'a');
+    primary = provider('');
+    await expect(queue.forceProcess()).rejects.toThrow('Unverified Dropbox destination');
+    primary = a;
+    await queue.forceProcess();
+    expect(a.upload).toHaveBeenCalledOnce();
+    await sent;
     queue.destroy();
   });
 

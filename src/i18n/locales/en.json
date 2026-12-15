@@ -959,7 +959,9 @@
     "dropboxAccount": {
       "title": "Different Dropbox Account",
       "owner": "This journal belongs to the Dropbox account {{owner}}.",
-      "unknown": "We couldn't tell which Dropbox account this journal belongs to.",
+      "linkTitle": "Link this journal to Dropbox?",
+      "linkHint": "Link this journal to {{account}} so the entries on this device can sync with that Dropbox account.",
+      "linkLabel": "Link Journal",
       "selected": "You selected the Dropbox account {{account}}.",
       "switchLabel": "Switch Accounts",
       "switchHint": "Use a separate journal on this device for the selected account. Your current journal stays here.",
@@ -2317,7 +2319,7 @@
     },
     "privacy": {
       "title": "Privacy Policy",
-      "lastUpdatedDate": "November 2026",
+      "lastUpdatedDate": "December 2026",
       "intro": {
         "title": "Introduction",
         "content": "Your privacy is important to us. OwnJournal is operated by {{companyName}}, a company registered in {{companyCountry}}. This Privacy Policy explains how OwnJournal collects, uses, and protects your information. We designed OwnJournal with privacy as a core principle."
@@ -2328,15 +2330,15 @@
       },
       "collection": {
         "title": "Information We Collect",
-        "content": "The personal information we collect is minimal. In connection with your account, we collect: your email address, your display name (if provided by an external authentication provider such as Google or Apple), and — once you connect cloud storage — a record of which provider you have chosen. To operate the journaling service, we keep a small amount of state on our servers — whether your encryption setup is complete, your subscription status, and the identifiers our payment processor (Stripe) needs to manage your subscription. To monitor fair use of optional AI features, we record per-user usage counters (the type of analysis performed, a timestamp, the AI model used, and the amount of AI processing used, measured in tokens; for features that work on a single entry, also that entry's identifier; never the content of your entries). For voice entry, the counter also records the length of each transcribed recording in seconds; the recording itself is never stored. Our authentication backend also keeps standard session metadata such as sign-in timestamps. Display names are used only to personalize your in-app experience and are never made public. To show subscription prices in your local currency, we may briefly look up the country associated with your IP address; only the resulting country code is used, it is not linked to your account, and we do not store your IP address. We do not use third-party analytics, advertising SDKs, or cross-app trackers. When you use E2E encryption, your journal content is encrypted on your device and we cannot read it. In Simple mode, your journal data is synced to your chosen cloud provider without end-to-end encryption. Simple mode is intended for convenience and may reduce privacy compared to E2E mode; your data remains protected by your cloud provider's standard security measures."
+        "content": "The personal information we collect is minimal. In connection with your account, we collect: your email address, your display name (if provided by an external authentication provider such as Google or Apple), and — once you connect cloud storage — a record of which provider you have chosen. If you connect Dropbox, we store your Dropbox account ID alongside your OwnJournal user ID on our servers. This ID is a code Dropbox assigns to your account. It contains neither your Dropbox email address nor your name. We keep your Dropbox display name and team name only on your device. To operate the journaling service, we keep a small amount of state on our servers — whether your encryption setup is complete, your subscription status, and the identifiers our payment processor (Stripe) needs to manage your subscription. To monitor fair use of optional AI features, we record per-user usage counters (the type of analysis performed, a timestamp, the AI model used, and the amount of AI processing used, measured in tokens; for features that work on a single entry, also that entry's identifier; never the content of your entries). For voice entry, the counter also records the length of each transcribed recording in seconds; the recording itself is never stored. Our authentication backend also keeps standard session metadata such as sign-in timestamps. Display names are used only to personalize your in-app experience and are never made public. To show subscription prices in your local currency, we may briefly look up the country associated with your IP address; only the resulting country code is used, it is not linked to your account, and we do not store your IP address. We do not use third-party analytics, advertising SDKs, or cross-app trackers. When you use E2E encryption, your journal content is encrypted on your device and we cannot read it. In Simple mode, your journal data is synced to your chosen cloud provider without end-to-end encryption. Simple mode is intended for convenience and may reduce privacy compared to E2E mode; your data remains protected by your cloud provider's standard security measures."
       },
       "usage": {
         "title": "How We Use Information",
-        "content": "We use the information we collect for the following purposes: your email address for account authentication and important service notifications; your display name to personalize your in-app experience; your storage-provider choice and encryption-setup state to reconnect you to the right account and resume sync; your subscription status to grant or restrict access to paid features; identifiers used by our payment processor (Stripe) to manage your subscription; and AI usage counters to enforce fair-use limits on optional AI features. We do not sell your personal information or share it with third parties for marketing purposes."
+        "content": "We use the information we collect for the following purposes: your email address for account authentication and important service notifications; your display name to personalize your in-app experience; your storage-provider choice and encryption-setup state to reconnect you to the right account and resume sync; your subscription status to grant or restrict access to paid features; identifiers used by our payment processor (Stripe) to manage your subscription; and AI usage counters to enforce fair-use limits on optional AI features. We use your Dropbox account ID to warn you on a new device before you sync with a different Dropbox account. We do not sell your personal information or share it with third parties for marketing purposes."
       },
       "storage": {
         "title": "Data Storage",
-        "content": "Your journal entries are stored in your chosen cloud storage provider (Google Drive, Dropbox, Nextcloud, or iCloud Drive) — not on our servers. You maintain full control over where your data is stored. On our servers (operated through our authentication and database backend) we keep only the information needed to operate the service: your authentication details, display name, storage-provider choice, encryption-setup state, subscription status, the identifiers used by our payment processor (Stripe) to manage your subscription, and per-user AI feature usage counters. Payments are processed by our payment providers (Stripe for web checkout, Apple In-App Purchase on iOS, Google Play Billing on Android); we do not store full payment card details on our servers."
+        "content": "Your journal entries are stored in your chosen cloud storage provider (Google Drive, Dropbox, Nextcloud, or iCloud Drive) — not on our servers. You maintain full control over where your data is stored. On our servers (operated through our authentication and database backend) we keep only the information needed to operate the service: your authentication details, display name, storage-provider choice, Dropbox account ID (if linked), encryption-setup state, subscription status, the identifiers used by our payment processor (Stripe) to manage your subscription, and per-user AI feature usage counters. Payments are processed by our payment providers (Stripe for web checkout, Apple In-App Purchase on iOS, Google Play Billing on Android); we do not store full payment card details on our servers."
       },
       "encryption": {
         "title": "End-to-End Encryption",
@@ -2344,7 +2346,7 @@
       },
       "zeroKnowledge": {
         "title": "Zero-Knowledge Architecture",
-        "content": "Our zero-knowledge architecture applies to your end-to-end-encrypted journal content: with E2E encryption enabled, only you hold the password needed to decrypt your data, and we cannot access or read it. Account information necessary to operate the service — such as your email address, display name, storage-provider choice, subscription status, and AI usage counters — is necessarily readable by us. If you use optional AI features, the relevant text is decrypted on your device and sent as described in our \"AI Features and Processing\" section below."
+        "content": "Our zero-knowledge architecture applies to your end-to-end-encrypted journal content: with E2E encryption enabled, only you hold the password needed to decrypt your data, and we cannot access or read it. Account information necessary to operate the service — such as your email address, display name, storage-provider choice, Dropbox account ID (if linked), subscription status, and AI usage counters — is necessarily readable by us. If you use optional AI features, the relevant text is decrypted on your device and sent as described in our \"AI Features and Processing\" section below."
       },
       "thirdParty": {
         "title": "Third-Party Services",
@@ -2364,11 +2366,11 @@
       },
       "retention": {
         "title": "Data Retention",
-        "content": "Your journal data remains in your cloud storage until you delete it. Account information stored on our servers is retained while your account is active. When you delete your account, we delete your profile, subscription record, AI usage counters, and authentication data from our systems immediately. Transaction records held by our payment processors (Stripe, Apple, Google) are retained by them under their own policies and applicable law; you can request access to or deletion of those records directly with the relevant provider."
+        "content": "Your journal data remains in your cloud storage until you delete it. Account information stored on our servers is retained while your account is active. Disconnecting Dropbox leaves the Dropbox account ID on our servers. When you delete your OwnJournal account, we delete your profile, subscription record, Dropbox account ID, AI usage counters, and authentication data from our systems immediately. Transaction records held by our payment processors (Stripe, Apple, Google) are retained by them under their own policies and applicable law; you can request access to or deletion of those records directly with the relevant provider."
       },
       "accountDeletion": {
         "title": "Account Deletion",
-        "content": "You can delete your account at any time via Settings in the app or by contacting us at {{companyEmail}}. Account deletion removes your profile, subscription, AI usage counters, and authentication data from our systems. Journal data in your cloud storage remains under your control and can be deleted there by you."
+        "content": "You can delete your account at any time via Settings in the app or by contacting us at {{companyEmail}}. Deleting your OwnJournal account removes your profile, subscription, Dropbox account ID (if linked), AI usage counters, and authentication data from our systems. Journal data in your cloud storage remains under your control and can be deleted there by you."
       },
       "legalBasis": {
         "title": "Legal Basis for Processing",

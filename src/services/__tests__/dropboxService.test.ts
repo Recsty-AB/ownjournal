@@ -4,12 +4,13 @@ import type { DropboxCredentials } from '@/utils/cloudCredentialStorage';
 
 // These tests isolate file API behaviour. The account and persistence
 // boundary is exercised with real IndexedDB transactions in dropboxAccount.test.
-vi.mock('../dropboxJournal', () => ({ checkDropboxJournal: vi.fn() }));
+vi.mock('../dropboxJournal', () => ({ checkDropboxJournal: vi.fn((_session, _credentials, _restore, _label, _check, onBound) => onBound()) }));
 vi.mock('@/utils/dropboxAccount', () => ({
   dropboxSession: () => ({ check: vi.fn() }),
   assertDropboxOwner: vi.fn(),
   invalidateDropboxSession: vi.fn(),
-  verifyDropboxAccount: vi.fn(async () => 'account-a'),
+  revokeDropboxToken: vi.fn(),
+  verifyDropboxAccount: vi.fn(async () => ({ id: 'account-a' })),
 }));
 
 // Mock the dependencies

@@ -107,10 +107,11 @@ ipcMain.handle('oauth:start', async (event, authUrl) => {
     // only that exact destination, before sending the code to a web page.
     const redirect = new URL(authUrl).searchParams.get('redirect_uri');
     const isCallback = url => {
-      if (url.startsWith('ownjournal://')) return true;
+      if (redirect !== 'https://app.ownjournal.app/storage-callback') {
+        return url.startsWith('ownjournal://');
+      }
       const target = new URL(url);
-      return redirect === 'https://app.ownjournal.app/storage-callback' &&
-        target.origin + target.pathname === redirect;
+      return target.origin + target.pathname === redirect;
     };
 
     // Intercept navigation to catch redirect

@@ -17,6 +17,7 @@ import { connectionStateManager } from "@/services/connectionStateManager";
 import { storageServiceV2 } from "@/services/storageServiceV2";
 import { cloudStorageService } from "@/services/cloudStorageService";
 import { 
+  dropboxAuthorizationParams,
   generateCodeVerifier, 
   generateCodeChallenge, 
   generateOAuthState,
@@ -50,7 +51,7 @@ export const DropboxSync = ({ onConfigChange, masterKey, onRequirePassword, isPr
   });
   const [isConnecting, setIsConnecting] = useState(false);
   const [accountChange, setAccountChange] = useState<DropboxAccountChange | null>(null);
-  const [needsRefresh, setNeedsRefresh] = useState(false);
+  const finishLink = useRef<(() => Promise<void>) | null>(null);
   const [isPrimaryLocal, setIsPrimaryLocal] = useState(false);
   const [pendingConnection, setPendingConnection] = useState(false);
   const { toast } = useToast();
@@ -211,7 +212,6 @@ export const DropboxSync = ({ onConfigChange, masterKey, onRequirePassword, isPr
         storageServiceV2.enableSync();
         credentialsLoadedRef.current = true;
         setIsConnected(true);
-        setNeedsRefresh(false);
         onConfigChange?.(true);
       } catch (error) {
         if (error instanceof DropboxAccountChange) setAccountChange(error);
@@ -635,9 +635,14 @@ export const DropboxSync = ({ onConfigChange, masterKey, onRequirePassword, isPr
       }, key, false, session);
     } catch (error) {
       if (!(error instanceof DropboxAccountChange)) throw error;
+      if (!error.owner) finishLink.current = () => registerAuthorization(service, key);
       setAccountChange(error);
       return;
     }
+    await registerAuthorization(service, key);
+  };
+
+  const registerAuthorization = async (service: DropboxService, key: CryptoKey | null) => {
     connectionStateManager.registerProvider('Dropbox', service);
     storageServiceV2.enableSync();
 
@@ -785,7 +790,7 @@ export const DropboxSync = ({ onConfigChange, masterKey, onRequirePassword, isPr
         `client_id=${encodeURIComponent(clientId)}&` +
         `response_type=code&` +
         `redirect_uri=${encodeURIComponent(redirectUri)}&` +
-        `token_access_type=offline&` +
+        `${dropboxAuthorizationParams()}&` +
         `state=${encodeURIComponent(state)}&` +
         `code_challenge=${encodeURIComponent(codeChallenge)}&` +
         `code_challenge_method=S256`;
@@ -807,7 +812,7 @@ export const DropboxSync = ({ onConfigChange, masterKey, onRequirePassword, isPr
 
   const handleDisconnect = async () => {
     // Check for pending uploads and warn user
-    const pendingCount = cloudStorageService.getUploadQueueSize();
+    const pendingCount = cloudStorageService.getUploadQueueSize('Dropbox');
     if (pendingCount > 0) {
       const confirmed = window.confirm(
         t('storage.pendingUploadsWarning', { count: pendingCount })
@@ -829,7 +834,12 @@ export const DropboxSync = ({ onConfigChange, masterKey, onRequirePassword, isPr
     const service = connectionStateManager.getProvider('Dropbox');
     const revoked = service?.disconnect?.();
     connectionStateManager.unregisterProvider('Dropbox');
-    await revoked;
+    try {
+      await revoked;
+    } catch {
+      // A stale tab cannot revoke the current session. Still finish local
+      // cleanup and restore sync for any other connected provider.
+    }
 
     // STEP 4: Check remaining providers AFTER unregistering to get accurate count
     const remainingProviders = connectionStateManager.getConnectedProviderNames();
@@ -845,7 +855,6 @@ export const DropboxSync = ({ onConfigChange, masterKey, onRequirePassword, isPr
     
     // STEP 5: Set local UI state
     setIsConnected(false);
-    setNeedsRefresh(false);
     credentialsLoadedRef.current = false;
     onConfigChange?.(false);
     
@@ -869,10 +878,25 @@ export const DropboxSync = ({ onConfigChange, masterKey, onRequirePassword, isPr
   };
 
   if (accountChange) {
-    const choose = async (choice: 'switch' | 'move') => {
+    const cancel = () => {
+      if (isConnecting) return;
+      finishLink.current = null;
+      accountChange.cancel();
+      if (accountChange.owner) sessionStorage.setItem('dropbox-choose-account', 'true');
+      setAccountChange(null);
+    };
+    const choose = async (choice: 'switch' | 'move' | 'link') => {
       setIsConnecting(true);
       try {
         await accountChange.select(choice);
+        if (choice === 'link') {
+          const finish = finishLink.current;
+          finishLink.current = null;
+          setAccountChange(null);
+          await finish();
+          setIsConnecting(false);
+          return;
+        }
         sessionStorage.removeItem('onboarding-pending-oauth');
         sessionStorage.removeItem('onboarding-oauth-in-progress');
         sessionStorage.removeItem('pending-oauth-provider');
@@ -884,25 +908,37 @@ export const DropboxSync = ({ onConfigChange, masterKey, onRequirePassword, isPr
       }
     };
     return (
-      <AlertDialog open onOpenChange={open => { if (!open && !isConnecting) setAccountChange(null); }}>
+      <AlertDialog open onOpenChange={open => { if (!open) cancel(); }}>
         <AlertDialogContent className="max-h-[90dvh] overflow-y-auto">
           <AlertDialogHeader>
-            <AlertDialogTitle>{t('storage.dropboxAccount.title')}</AlertDialogTitle>
+            <AlertDialogTitle>
+              {t(accountChange.owner ? 'storage.dropboxAccount.title' : 'storage.dropboxAccount.linkTitle')}
+            </AlertDialogTitle>
             <AlertDialogDescription className="[overflow-wrap:anywhere]">
-              {accountChange.owner
-                ? t('storage.dropboxAccount.owner', { owner: accountChange.owner })
-                : t('storage.dropboxAccount.unknown')}
-              <br />{t('storage.dropboxAccount.selected', { account: accountChange.selected })}
+              {accountChange.owner ? (
+                <>
+                  {t('storage.dropboxAccount.owner', { owner: accountChange.owner })}
+                  <br />{t('storage.dropboxAccount.selected', { account: accountChange.selected })}
+                </>
+              ) : t('storage.dropboxAccount.linkHint', { account: accountChange.selected })}
             </AlertDialogDescription>
           </AlertDialogHeader>
-          {(['switch', 'move'] as const).map(action => (action === 'switch' || accountChange.canMove) && (
-            <Button key={action} variant="outline" className="h-auto flex-col items-start whitespace-normal py-3 text-left"
-              disabled={isConnecting} onClick={() => choose(action)}>
-              <span>{t(`storage.dropboxAccount.${action}Label`)}</span>
-              <span className="font-normal text-muted-foreground">{t(`storage.dropboxAccount.${action}Hint`)}</span>
+          {accountChange.owner ? (
+            <>
+              {(['switch', 'move'] as const).map(action => (action === 'switch' || accountChange.canMove) && (
+                <Button key={action} variant="outline" className="h-auto flex-col items-start whitespace-normal py-3 text-left"
+                  disabled={isConnecting} onClick={() => choose(action)}>
+                  <span>{t(`storage.dropboxAccount.${action}Label`)}</span>
+                  <span className="font-normal text-muted-foreground">{t(`storage.dropboxAccount.${action}Hint`)}</span>
+                </Button>
+              ))}
+              <p className="text-sm text-muted-foreground">{t('storage.dropboxAccount.reconnect')}</p>
+            </>
+          ) : (
+            <Button disabled={isConnecting} onClick={() => choose('link')}>
+              {t('storage.dropboxAccount.linkLabel')}
             </Button>
-          ))}
-          <p className="text-sm text-muted-foreground">{t('storage.dropboxAccount.reconnect')}</p>
+          )}
           <AlertDialogCancel disabled={isConnecting}>{t('common.cancel')}</AlertDialogCancel>
         </AlertDialogContent>
       </AlertDialog>
@@ -1003,14 +1039,6 @@ export const DropboxSync = ({ onConfigChange, masterKey, onRequirePassword, isPr
           {t('storage.disconnect')}
         </Button>
       </div>
-      {needsRefresh && (
-        <div role="alert" className="notice">
-          <AlertCircle aria-hidden="true" />
-          <div className="min-w-0">
-            {t('storage.refreshingToken')}
-          </div>
-        </div>
-      )}
       <p className="text-sm text-muted-foreground">
         {isPrimaryLocal
           ? t('storage.dropboxSyncActive')

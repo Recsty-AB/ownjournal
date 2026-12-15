@@ -399,3 +399,14 @@ export function clearProcessedOAuthCodes(): void {
     // Ignore
   }
 }
+
+// After cancelling a mismatch, let the user pick another account even if
+// Dropbox still has an approved browser session. Consume this only once.
+export function dropboxAuthorizationParams() {
+  const params = new URLSearchParams({ token_access_type: 'offline' });
+  if (sessionStorage.getItem('dropbox-choose-account')) {
+    sessionStorage.removeItem('dropbox-choose-account');
+    params.set('force_reauthentication', 'true');
+  }
+  return params;
+}

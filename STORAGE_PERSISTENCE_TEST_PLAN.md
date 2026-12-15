@@ -50,6 +50,11 @@ These prove logic + no regression. They do **not** prove real-browser behavior.
 
 ## 2. Automated — real browser engine (Playwright, needs `cdn.playwright.dev` egress)
 
+In the steps below, `{scope}` is the user ID for the original journal. After
+switching Dropbox accounts, use `{userId}:journal:{URL-encoded Dropbox account ID}`
+for a separate journal. Check the same scope in `JournalDB_{scope}` and the
+`u:{scope}:` localStorage keys. Disconnect should retain the journal owner.
+
 Run against the dev server (`npm run dev`, default port 8080/5173) using the
 auth-free `/demo` route. Test in **Chromium and WebKit**.
 
@@ -58,7 +63,7 @@ auth-free `/demo` route. Test in **Chromium and WebKit**.
 - [ ] `await navigator.storage.persisted()` returns a boolean without throwing;
       `requestPersistentStorage()` was invoked at startup (check no exception).
 - [ ] **Simulated eviction:** after loading, clear the scoped keys
-      `u:{userId}:journalEncryptionMode` and `u:{userId}:preferred_primary_provider`
+      `u:{scope}:journalEncryptionMode` and `u:{scope}:preferred_primary_provider`
       via `localStorage.removeItem(...)`, reload, and confirm the app does not
       crash and behaves as designed (falls back to defaults gracefully).
 
@@ -75,8 +80,8 @@ needed; run these on a real Safari / DuckDuckGo device against this URL).
 1. [ ] Sign in, set **E2E + password**, connect **iCloud**, add an entry; confirm it syncs.
 2. [ ] Console: `await navigator.storage.persisted()` → **expect `true`**.
        If `false`, the fix did nothing for Safari (persist denied — try installing as a PWA).
-3. [ ] Web Inspector → Storage: delete `u:{userId}:journalEncryptionMode` and
-       `u:{userId}:preferred_primary_provider` (simulating eviction, Apple cookie kept).
+3. [ ] Web Inspector → Storage: delete `u:{scope}:journalEncryptionMode` and
+       `u:{scope}:preferred_primary_provider` (simulating eviction, Apple cookie kept).
 4. [ ] Reload. **Expect:** prompts for password / reconnects iCloud rather than
        silently dropping to Simple mode with no provider.
 

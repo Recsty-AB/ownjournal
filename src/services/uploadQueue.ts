@@ -72,7 +72,11 @@ class UploadQueue {
       // If no primary provider, pause processing but don't reject
       // Items will resume when provider reconnects
       const primary = connectionStateManager.getPrimaryProvider();
-      if (primary && getCurrentUserId()) void this.ensureLoaded();
+      if (primary && getCurrentUserId()) {
+        void this.ensureLoaded().then(() => {
+          if (this.getQueueSize()) this.startProcessing();
+        });
+      }
       if (!primary && this.queue.size > 0) {
         if (import.meta.env.DEV) {
           console.log('⏸️ Upload queue paused - no primary provider');
@@ -240,7 +244,7 @@ class UploadQueue {
     }
 
     this.processingInterval = setInterval(() => {
-      this.processQueue();
+      void this.processQueue().catch(() => this.stopProcessing());
     }, this.CHECK_INTERVAL);
   }
 
@@ -275,7 +279,17 @@ class UploadQueue {
     }
 
     this.isProcessing = true;
+    try {
+      await this.processBatch();
+    } finally {
+      this.isProcessing = false;
+      // Writes for a different primary remain durable. Resume them when
+      // their account returns, without polling or warning on this one.
+      if (!this.getQueueSize()) this.stopProcessing();
+    }
+  }
 
+  private async processBatch() {
     if (import.meta.env.DEV) {
       console.log(`📤 Processing ${this.queue.size} queued upload(s)`);
     }
@@ -350,13 +364,6 @@ class UploadQueue {
         }
       }
     }
-
-    this.isProcessing = false;
-
-    // Stop interval if queue is empty
-    if (this.queue.size === 0) {
-      this.stopProcessing();
-    }
   }
 
   private stopProcessing(): void {
@@ -372,8 +379,11 @@ class UploadQueue {
   /**
    * Get the current queue size (for debugging/UI)
    */
-  public getQueueSize(): number {
-    return this.queue.size;
+  public getQueueSize(provider = connectionStateManager.getPrimaryProvider()): number {
+    if (!provider || this.scope !== scopedKey(PERSISTENCE_KEY) ||
+        (provider.name === 'Dropbox' && !provider.accountId)) return 0;
+    const target = destination(provider);
+    return [...this.queue.values()].filter(item => item.destination === target).length;
   }
 
   /**

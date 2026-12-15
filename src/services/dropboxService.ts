@@ -2,7 +2,7 @@
 import { CloudCredentialStorage, type DropboxCredentials } from '@/utils/cloudCredentialStorage';
 import { SimpleModeCredentialStorage } from '@/utils/simpleModeCredentialStorage';
 import { checkDropboxJournal } from './dropboxJournal';
-import { assertDropboxOwner, dropboxSession, invalidateDropboxSession, verifyDropboxAccount } from '@/utils/dropboxAccount';
+import { assertDropboxOwner, dropboxSession, invalidateDropboxSession, revokeDropboxToken, verifyDropboxAccount } from '@/utils/dropboxAccount';
 import { isE2EEnabled } from '@/utils/encryptionModeStorage';
 import { retryWithBackoff, sanitizeFileName, getApiErrorDetails } from '@/utils/cloudRetry';
 import { RequestThrottler } from '@/utils/requestThrottler';
@@ -119,10 +119,15 @@ export class DropboxService implements CloudProvider {
     session.check();
     const candidate = credentials.expiresAt <= Date.now() + 300_000
       ? await this.renew(credentials) : { ...credentials };
-    candidate.accountId = await verifyDropboxAccount(candidate.accessToken, candidate.accountId);
-    session.check();
-    await checkDropboxJournal(session, candidate, restoring, key => this.checkMoveTarget(candidate, key));
-    session.check();
+    const account = await verifyDropboxAccount(candidate.accessToken, candidate.accountId);
+    candidate.accountId = account.id;
+    await checkDropboxJournal(session, candidate, restoring, account.label,
+      key => this.checkMoveTarget(candidate, key),
+      () => this.activate(candidate, masterKey));
+  }
+
+  private async activate(candidate: DropboxCredentials, masterKey: CryptoKey | null) {
+    this.session.check();
     this.credentials = candidate;
     this.isConnected = true;
     try {
@@ -161,11 +166,7 @@ export class DropboxService implements CloudProvider {
     this.isConnected = false;
     // Do not touch storage after awaiting revocation. Another tab may already
     // have reconnected.
-    try {
-      await fetch('https://api.dropboxapi.com/2/auth/token/revoke', {
-        method: 'POST', headers: { Authorization: `Bearer ${accessToken}` },
-      });
-    } catch { /* Best effort when offline. */ }
+    await revokeDropboxToken(accessToken);
   }
 
   private async renew(current: DropboxCredentials): Promise<DropboxCredentials> {
@@ -746,17 +747,6 @@ export class DropboxService implements CloudProvider {
     }
   }
 
-  async validateConnection(): Promise<boolean> {
-    try {
-      const token = await this.ensureValidToken();
-      await verifyDropboxAccount(token, this.accountId);
-      this.assertCurrentAccount();
-      return true;
-    } catch {
-      this.isConnected = false;
-      return false;
-    }
-  }
 }
 
 // Startup and Settings can mount concurrently. Resolve a legacy token only
@@ -780,6 +770,7 @@ export async function restoreDropbox(key: CryptoKey | null = null): Promise<Drop
     const credentials = encrypted
       ? await CloudCredentialStorage.loadCredentials<DropboxCredentials>('dropbox', key)
       : SimpleModeCredentialStorage.loadDropboxCredentials();
+    if (encrypted && !credentials) throw new Error('Cannot unlock Dropbox credentials');
     if (!credentials) return null;
     const service = new DropboxService();
     await service.connect(credentials, key, true, session);
@@ -792,6 +783,3 @@ export async function restoreDropbox(key: CryptoKey | null = null): Promise<Drop
     if (restoring?.pending === pending) restoring = null;
   }
 }
-
-// Singleton instance for debug logging toggle from UI
-export const dropboxService = new DropboxService();

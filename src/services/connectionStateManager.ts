@@ -394,7 +394,11 @@ class ConnectionStateManager {
         if (import.meta.env.DEV) console.log(`⚠️ ${name} connect function returned null (no credentials found)`);
       }
     } catch (error) {
-      if (import.meta.env.DEV) console.warn(`❌ Could not auto-bind ${name}:`, error);
+      if (name === 'Dropbox') {
+        window.dispatchEvent(new Event('dropbox-restore-failed'));
+      } else if (import.meta.env.DEV) {
+        console.warn(`❌ Could not auto-bind ${name}:`, error);
+      }
       if (name === 'iCloud' && (error instanceof NeedsAppleSignInError || error instanceof CloudKitOriginError)) {
         this.icloudSkipAutoConnectUntil = Date.now() + 60_000;
         if (import.meta.env.DEV) console.log(`⏭️ iCloud auto-bind skipped for 60s to avoid repeated errors`);

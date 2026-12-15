@@ -32,15 +32,25 @@ export function assertDropboxOwner(accountId?: string) {
   }
 }
 
-export async function verifyDropboxAccount(accessToken: string, expected?: string): Promise<string> {
+export async function verifyDropboxAccount(accessToken: string, expected?: string) {
   const response = await fetch('https://api.dropboxapi.com/2/users/get_current_account', {
     method: 'POST',
     headers: { Authorization: `Bearer ${accessToken}` },
   });
   if (!response.ok) throw new Error('Dropbox account verification failed');
-  const { account_id: id } = await response.json();
-  if (typeof id !== 'string' || !id.trim() || (expected !== undefined && expected !== id)) {
+  const { account_id: id, name, team } = await response.json();
+  if (typeof id !== 'string' || !id.trim() || id.length > 128 || (expected !== undefined && expected !== id)) {
     throw new Error('Dropbox account verification failed');
   }
-  return id;
+  const names = [name?.display_name, team?.name].filter(value => typeof value === 'string' && value.trim());
+  // Names help people choose, but can collide. Always include the stable ID.
+  return { id, label: names.length ? `${names.join(' · ')} (${id})` : id };
+}
+
+export async function revokeDropboxToken(accessToken: string) {
+  try {
+    await fetch('https://api.dropboxapi.com/2/auth/token/revoke', {
+      method: 'POST', headers: { Authorization: `Bearer ${accessToken}` },
+    });
+  } catch { /* Best effort when offline. */ }
 }

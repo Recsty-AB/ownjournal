@@ -8,6 +8,7 @@ import { SUPABASE_CONFIG } from '@/config/supabase';
 import { getGoogleClientId } from '@/config/oauth';
 import { buildDeepLink } from '@/config/app';
 import {
+  dropboxAuthorizationParams,
   generateCodeVerifier,
   generateCodeChallenge,
   generateOAuthState,
@@ -135,7 +136,7 @@ export class AuthService {
       authUrl.searchParams.set('access_type', 'offline');
       authUrl.searchParams.set('prompt', 'consent');
     } else if (config.provider === 'dropbox') {
-      authUrl.searchParams.set('token_access_type', 'offline');
+      dropboxAuthorizationParams().forEach((value, key) => authUrl.searchParams.set(key, value));
     }
     
     // Redirect to OAuth provider
@@ -248,7 +249,7 @@ export class AuthService {
         authUrl.searchParams.set('access_type', 'offline');
         authUrl.searchParams.set('prompt', 'consent');
       } else if (config.provider === 'dropbox') {
-        authUrl.searchParams.set('token_access_type', 'offline');
+        dropboxAuthorizationParams().forEach((value, key) => authUrl.searchParams.set(key, value));
       }
       
       // Import Capacitor modules dynamically
@@ -461,7 +462,7 @@ export class AuthService {
         authUrl.searchParams.set('access_type', 'offline');
         authUrl.searchParams.set('prompt', 'consent');
       } else if (config.provider === 'dropbox') {
-        authUrl.searchParams.set('token_access_type', 'offline');
+        dropboxAuthorizationParams().forEach((value, key) => authUrl.searchParams.set(key, value));
       }
       
       // Check if Electron API is available
@@ -559,52 +560,6 @@ export class AuthService {
     
     const data = await response.json();
     return validateTokenResponse(data, config.scopes);
-  }
-  
-  /**
-   * Refresh access token using refresh token
-   */
-  async refreshToken(
-    provider: 'google-drive' | 'dropbox',
-    refreshToken: string,
-    clientId: string,
-    tokenUrl: string,
-    expectedAccountId?: string
-  ): Promise<TokenResponse> {
-    const body = new URLSearchParams({
-      refresh_token: refreshToken,
-      client_id: clientId,
-      grant_type: 'refresh_token',
-    });
-    
-    const response = await fetch(tokenUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded',
-      },
-      body: body.toString(),
-    });
-    
-    if (!response.ok) {
-      throw new Error('Token refresh failed');
-    }
-    
-    const data = await response.json();
-    
-    // Refresh might not return a new refresh token, preserve the old one
-    if (!data.refresh_token) {
-      data.refresh_token = refreshToken;
-    }
-    
-    const tokens = validateTokenResponse(data);
-    if (provider === 'dropbox') {
-      if (!expectedAccountId || (tokens.account_id !== undefined && tokens.account_id !== expectedAccountId)) {
-        throw new Error('Dropbox account verification failed');
-      }
-      const { verifyDropboxAccount } = await import('@/utils/dropboxAccount');
-      tokens.account_id = await verifyDropboxAccount(tokens.access_token, expectedAccountId);
-    }
-    return tokens;
   }
   
   /**

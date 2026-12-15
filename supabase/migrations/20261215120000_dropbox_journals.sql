@@ -2,7 +2,7 @@
 -- Dropbox credentials, email addresses or journal contents here.
 create table public.dropbox_journals (
   user_id uuid primary key references auth.users(id) on delete cascade,
-  account_id text not null check (length(btrim(account_id)) > 0)
+  account_id text not null check (length(account_id) between 1 and 128 and btrim(account_id) <> '')
 );
 
 alter table public.dropbox_journals enable row level security;

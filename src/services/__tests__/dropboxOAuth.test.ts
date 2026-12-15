@@ -11,7 +11,11 @@ vi.mock('@capacitor/app', () => ({
 vi.mock('@capacitor/browser', () => ({
   Browser: {
     close: vi.fn(),
-    open: async ({ url }: { url: string }) => mobile.callback({ url: callback(url) }),
+    open: async ({ url }: { url: string }) => {
+      // Unrelated app links must not consume the pending authorization.
+      await mobile.callback({ url: 'ownjournal://unrelated' });
+      await mobile.callback({ url: callback(url) });
+    },
   },
 }));
 
@@ -52,6 +56,23 @@ describe('Dropbox PKCE round trips', () => {
     });
     expect(result.tokens?.account_id).toBe('dbid:one');
     expect(destination).toBe(buildAppLink('/storage-callback'));
+  });
+
+  it('rejects an Electron callback for another origin even with valid state', async () => {
+    vi.stubGlobal('electronAPI', {
+      isElectron: true,
+      startOAuth: (url: string) => callback(url).replace(buildAppLink(''), 'https://example.invalid'),
+    });
+    const exchange = vi.fn();
+    vi.stubGlobal('fetch', exchange);
+    const { AuthService } = await import('../authService');
+    const result = await AuthService.getInstance().authenticate({
+      provider: 'dropbox', clientId: crypto.randomUUID(), scopes: [],
+      authUrl: 'https://example.invalid/authorize', tokenUrl: 'https://example.invalid/exchange',
+      redirectUri: buildAppLink('/storage-callback'),
+    });
+    expect(result.success).toBe(false);
+    expect(exchange).not.toHaveBeenCalled();
   });
 
   it('rejects a web authorization started in another journal', async () => {

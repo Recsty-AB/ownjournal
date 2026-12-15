@@ -1,11 +1,11 @@
 import type { DropboxCredentials } from '@/utils/cloudCredentialStorage';
-import { dropboxSession, invalidateDropboxSession } from '@/utils/dropboxAccount';
+import { dropboxSession, revokeDropboxToken } from '@/utils/dropboxAccount';
 import { getEncryptionMode } from '@/utils/encryptionModeStorage';
 import { openDB } from '@/utils/pwa';
 import { journalPointer, journalScope, scopedKey } from '@/utils/userScope';
 
 type Session = ReturnType<typeof dropboxSession>;
-type Choice = 'switch' | 'move';
+type Choice = 'switch' | 'move' | 'link';
 
 export class DropboxAccountChange extends Error {
   constructor(
@@ -13,6 +13,7 @@ export class DropboxAccountChange extends Error {
     readonly selected: string,
     readonly canMove: boolean,
     readonly select: (choice: Choice) => Promise<void>,
+    readonly cancel: () => void,
   ) {
     super('Choose a Dropbox journal');
   }
@@ -65,9 +66,33 @@ async function remember(user: string, accountId: string, previous: string | null
   if (error) throw new Error('Cannot save Dropbox journal');
 }
 
+// A saved, verified token identifies this installation even if another device
+// uses a different account. Seed the new-device hint without delaying restore
+// or replacing another device's hint. Retry on the next restore after failure.
+async function seedRemoteOwner(session: Session, id: string, pendingKey: string) {
+  try {
+    const owner = await remoteOwner(session.user);
+    session.check();
+    if (!owner) await remember(session.user, id, null);
+    session.check();
+    localStorage.removeItem(pendingKey);
+  } catch { /* The local binding is authoritative for this journal. */ }
+}
+
+async function defaultOwner(user: string) {
+  const db = await openDB(`JournalDB_${user}`);
+  try {
+    const record = await read(db.transaction('settings').objectStore('settings').get('dropboxOwner'));
+    return record?.value ?? localStorage.getItem(`u:${user}:dropboxOwner`);
+  } finally {
+    db.close();
+  }
+}
+
 export async function checkDropboxJournal(
   session: Session, credentials: DropboxCredentials, restoring: boolean,
-  checkDestination: (key?: string) => Promise<void>,
+  label: string, checkDestination: (key?: string) => Promise<void>,
+  onBound: () => Promise<void>,
 ) {
   session.check();
   const id = credentials.accountId;
@@ -80,66 +105,130 @@ export async function checkDropboxJournal(
       read(settings.get('cachedEncryptionKeyData')), read(settings.get('pendingOperations')),
       read(settings.get('uploadQueue')), read(settings.get('cachedEntrySnapshot')),
     ]);
+    session.check();
     const local = record?.value ?? localStorage.getItem(scopedKey('dropboxOwner')) ?? (session.slot || null);
-    const remote = local ? null : await remoteOwner(session.user);
-    const owner = local ?? remote;
-    const unclaimed = !local && !restoring &&
-      (count || (!remote && cached?.value) || pending?.value?.length || queue?.value?.length || snapshot?.value?.length);
+    const remote = local || restoring ? null : await remoteOwner(session.user);
+    const owner = local ?? (restoring ? id : remote);
     session.check();
-    if ((owner && owner !== id) || unclaimed) {
-      throw new DropboxAccountChange(owner === id ? null : owner, id, count > 0, choice =>
-        chooseJournal(session, credentials, choice, checkDestination));
+    const cancel = () => {
+      if (!restoring) void revokeDropboxToken(credentials.accessToken);
+    };
+
+    const link = async () => {
+      session.check();
+      if (!restoring && !local && !remote) await remember(session.user, id, null);
+      session.check();
+      // Confirmation may come after the original read connection was closed.
+      const current = await openDB();
+      try {
+        session.check();
+        await bind(current, id);
+      } finally {
+        current.close();
+      }
+      session.check();
+      localStorage.setItem(scopedKey('dropboxOwner'), id);
+      localStorage.setItem(scopedKey('dropboxLabel'), label);
+      const pendingKey = scopedKey('dropboxPendingOwner');
+      if (restoring && (!local || localStorage.getItem(pendingKey))) {
+        localStorage.setItem(pendingKey, id);
+        void seedRemoteOwner(session, id, pendingKey);
+      }
+      await onBound();
+    };
+
+    // An unbound journal has no route back after a switch. Ask only to
+    // attach Dropbox in place, keeping all other providers and settings.
+    const onboarding = sessionStorage.getItem('onboarding-oauth-in-progress') === 'dropbox';
+    if (!local && !restoring && (count || (cached?.value && !onboarding) ||
+        pending?.value?.length || queue?.value?.length || snapshot?.value?.length)) {
+      throw new DropboxAccountChange(null, label, false, async choice => {
+        if (choice !== 'link') throw new Error('Unbound journal');
+        await link();
+      }, cancel);
     }
-    if (!owner) await remember(session.user, id, null);
-    session.check();
-    await bind(db, id);
-    session.check();
-    localStorage.setItem(scopedKey('dropboxOwner'), id);
+    if (owner && owner !== id) {
+      const ownerLabel = local && localStorage.getItem(scopedKey('dropboxLabel'));
+      throw new DropboxAccountChange(ownerLabel || owner, label, count > 0, async choice => {
+        if (choice === 'link') throw new Error('Journal already linked');
+        await chooseJournal(session, credentials, label, choice, checkDestination);
+      }, cancel);
+    }
+    await link();
   } finally {
     db.close();
   }
 }
 
 async function chooseJournal(
-  session: Session, credentials: DropboxCredentials, choice: Choice,
+  session: Session, credentials: DropboxCredentials, label: string, choice: 'switch' | 'move',
   checkDestination: (key?: string) => Promise<void>,
 ) {
   session.check();
   const { user } = session;
   const id = credentials.accountId;
   // The original journal retains its pre-upgrade database name.
-  const slot = localStorage.getItem(`u:${user}:dropboxOwner`) === id ? '' : id;
+  const slot = await defaultOwner(user) === id ? '' : id;
   const scope = journalScope(user, slot);
   const prefix = `u:${scope}:`;
   const previous = await remoteOwner(user);
   const target = await openDB(`JournalDB_${scope}`);
   try {
     session.check();
-    const existingMode = localStorage.getItem(prefix + 'journalEncryptionMode');
+    // A browser can evict localStorage while retaining the encrypted DB.
+    // In that case the source journal's mode cannot describe the target.
+    const settings = target.transaction('settings').objectStore('settings');
+    const cachedKey = await read(settings.get('cachedEncryptionKeyData'));
+    const existingMode = localStorage.getItem(prefix + 'journalEncryptionMode') ??
+      (cachedKey?.value ? 'e2e' : null);
+    session.check();
     if (choice === 'move' && existingMode && existingMode !== getEncryptionMode()) {
       throw new Error('Different journal encryption modes');
     }
     await bind(target, id);
-    if (choice === 'move') {
-      await moveEntries(target, session, checkDestination);
+    const copy = choice === 'move' ? await prepareMove(target, session, checkDestination) : null;
+    const mode = existingMode ?? getEncryptionMode();
+    const updates = new Map([
+      [prefix + 'dropboxOwner', id],
+      [prefix + 'dropboxLabel', label],
+      [prefix + 'preferred_primary_provider', 'Dropbox'],
+      [prefix + 'journalEncryptionMode', mode],
+    ]);
+    // Never carry a password or a Simple token into an encrypted journal.
+    if (mode === 'simple') {
+      updates.set(prefix + 'dropbox_simple_credentials', JSON.stringify(credentials));
+      const key = prefix + 'disabled_cloud_providers';
+      const disabled: string[] = JSON.parse(localStorage.getItem(key) ?? '[]');
+      updates.set(key, JSON.stringify(disabled.filter(name => name !== 'Dropbox')));
     }
+    updates.set(scopedKey('dropboxGeneration'), crypto.randomUUID());
+    updates.set(journalPointer(user), slot);
+
     session.check();
     if (previous !== id) await remember(user, id, previous);
     session.check();
-    localStorage.setItem(prefix + 'dropboxOwner', id);
-    const mode = existingMode ?? getEncryptionMode();
-    localStorage.setItem(prefix + 'preferred_primary_provider', 'Dropbox');
-    localStorage.setItem(prefix + 'journalEncryptionMode', mode);
-    // Never carry a password, token encrypted with the old key or a Simple
-    // fallback into a different E2E journal. Reauthorize there after reload.
-    if (mode === 'simple') {
-      localStorage.setItem(prefix + 'dropbox_simple_credentials', JSON.stringify(credentials));
-      const key = prefix + 'disabled_cloud_providers';
-      const disabled: string[] = JSON.parse(localStorage.getItem(key) ?? '[]');
-      localStorage.setItem(key, JSON.stringify(disabled.filter(name => name !== 'Dropbox')));
+
+    // Apply local keys last, with the pointer last of all. Keep the copy
+    // transaction open so even a storage quota failure can still abort it.
+    const originals = new Map<string, string | null>();
+    const activate = () => {
+      session.check();
+      for (const [key, value] of updates) {
+        originals.set(key, localStorage.getItem(key));
+        localStorage.setItem(key, value);
+      }
+    };
+    try {
+      if (copy) await copy(activate);
+      else activate();
+    } catch (error) {
+      for (const [key, original] of [...originals].reverse()) {
+        if (localStorage.getItem(key) !== updates.get(key)) continue;
+        if (original === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, original);
+      }
+      throw error;
     }
-    invalidateDropboxSession();
-    localStorage.setItem(journalPointer(user), slot);
   } finally {
     target.close();
   }
@@ -147,7 +236,7 @@ async function chooseJournal(
 
 // Only the user's entries travel. Never replay the old journal's writes,
 // tombstones, snapshots, sync cursor or device identity against the new one.
-async function moveEntries(target: IDBDatabase, session: Session, checkDestination: (key?: string) => Promise<void>) {
+async function prepareMove(target: IDBDatabase, session: Session, checkDestination: (key?: string) => Promise<void>) {
   const source = await openDB();
   try {
     const tx = source.transaction(['settings', 'entries']);
@@ -162,24 +251,48 @@ async function moveEntries(target: IDBDatabase, session: Session, checkDestinati
     }
     await checkDestination(encrypted ? key.value : undefined);
     session.check();
-    const write = target.transaction(['settings', 'entries'], 'readwrite');
-    const done = committed(write);
-    const store = write.objectStore('entries');
-    const settings = write.objectStore('settings');
-    const existing = settings.get('cachedEncryptionKeyData');
-    existing.onsuccess = () => {
-      if (existing.result?.value && (!encrypted || existing.result.value !== key.value)) {
-        write.abort();
-        return;
-      }
-      if (encrypted) {
-        settings.put(key);
-        if (salt) settings.put(salt);
-        settings.put({ key: 'keyNeedsCloudUpload', value: true });
-      }
-      for (const entry of entries) store.add(entry);
+    const check = target.transaction(['settings', 'entries']);
+    const [existing, ids] = await Promise.all([
+      read(check.objectStore('settings').get('cachedEncryptionKeyData')),
+      read(check.objectStore('entries').getAllKeys()),
+    ]);
+    const taken = new Set(ids);
+    if (entries.some(entry => taken.has(entry.id))) throw new Error('Journal entry already exists');
+    if (existing?.value && (!encrypted || existing.value !== key.value)) {
+      throw new Error('Different journal encryption key');
+    }
+
+    return async (activate: () => void) => {
+      const write = target.transaction(['settings', 'entries'], 'readwrite');
+      const done = committed(write);
+      const store = write.objectStore('entries');
+      const settings = write.objectStore('settings');
+      // Recheck the key under the write lock. add() also rejects an ID
+      // concurrently created after the preflight, aborting the entire copy.
+      const current = settings.get('cachedEncryptionKeyData');
+      current.onsuccess = () => {
+        if (current.result?.value !== existing?.value) {
+          write.abort();
+          return;
+        }
+        if (encrypted) {
+          settings.put(key);
+          if (salt) settings.put(salt);
+          settings.put({ key: 'keyNeedsCloudUpload', value: true });
+        }
+        for (const entry of entries) store.add(entry);
+        // IDB requests run in order. This callback runs after the last
+        // successful insert and before the browser commits the transaction.
+        settings.get('dropboxOwner').onsuccess = () => {
+          try {
+            activate();
+          } catch {
+            write.abort();
+          }
+        };
+      };
+      await done;
     };
-    await done;
   } finally {
     source.close();
   }
