@@ -14,6 +14,8 @@ export class DropboxAccountChange extends Error {
     readonly canMove: boolean,
     readonly select: (choice: Choice) => Promise<void>,
     readonly cancel: () => void,
+    // A server-only mismatch warrants a warning without claiming local ownership.
+    readonly mismatch: boolean,
   ) {
     super('Choose a Dropbox journal');
   }
@@ -110,7 +112,7 @@ export async function checkDropboxJournal(
     const local = record?.value ?? localStorage.getItem(scopedKey('dropboxOwner')) ?? (session.slot || null);
     let remote = local || restoring ? null : await remoteOwner(session.user);
     const owner = local ?? remote;
-    const mismatch = owner && owner !== id;
+    const mismatch = !!owner && owner !== id;
     session.check();
     const cancel = () => {
       if (!restoring) void revokeDropboxToken(credentials.accessToken);
@@ -151,14 +153,14 @@ export async function checkDropboxJournal(
       throw new DropboxAccountChange(null, label, false, async choice => {
         if (choice !== 'link') throw new Error('Unbound journal');
         await link();
-      }, cancel);
+      }, cancel, mismatch);
     }
     if (local && mismatch) {
       const ownerLabel = localStorage.getItem(scopedKey('dropboxLabel'));
       throw new DropboxAccountChange(ownerLabel || local, label, count > 0, async choice => {
         if (choice === 'link') throw new Error('Journal already linked');
         await chooseJournal(session, credentials, label, choice, checkDestination);
-      }, cancel);
+      }, cancel, mismatch);
     }
     await link();
   } finally {

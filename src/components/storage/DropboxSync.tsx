@@ -911,7 +911,7 @@ export const DropboxSync = ({ onConfigChange, masterKey, onRequirePassword, isPr
         <AlertDialogContent className="max-h-[90dvh] overflow-y-auto">
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {t(accountChange.owner ? 'storage.dropboxAccount.title' : 'storage.dropboxAccount.linkTitle')}
+              {t(accountChange.mismatch ? 'storage.dropboxAccount.title' : 'storage.dropboxAccount.linkTitle')}
             </AlertDialogTitle>
             <AlertDialogDescription className="[overflow-wrap:anywhere]">
               {accountChange.owner ? (

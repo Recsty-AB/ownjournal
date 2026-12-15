@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as journal from '@/services/dropboxJournal';
 import { IDBFactory } from 'fake-indexeddb';
@@ -14,11 +14,12 @@ import { SimpleModeCredentialStorage } from '@/utils/simpleModeCredentialStorage
 vi.mock('@/config/oauth', () => ({
   oauthConfig: { dropbox: {} }, isDropboxConfigured: () => true,
 }));
+const remembered = vi.hoisted(() => ({ id: null as string | null }));
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: { from: () => ({
     select() { return this; },
     eq() { return this; },
-    maybeSingle: async () => ({ data: null, error: false }),
+    maybeSingle: async () => ({ data: remembered.id && { account_id: remembered.id }, error: false }),
     insert() { return this; },
     single: async () => ({ error: false }),
   }) },
@@ -35,6 +36,7 @@ vi.mock('@/services/connectionStateManager', () => ({
 }));
 
 beforeEach(() => {
+  remembered.id = null;
   localStorage.clear();
   sessionStorage.clear();
   vi.stubGlobal('indexedDB', new IDBFactory());
@@ -88,6 +90,30 @@ it('stops a web callback before registration and revokes the unused token on can
   expect(onConfigChange).not.toHaveBeenCalled();
 });
 
+it('warns about a different remembered account on a new device but offers only Link and Cancel', async () => {
+  remembered.id = 'dbid:a';
+  callback();
+  const dialog = await screen.findByRole('alertdialog');
+  expect(dialog).toHaveAccessibleName('storage.dropboxAccount.title');
+  expect(within(dialog).getByText('storage.dropboxAccount.linkHint')).toBeInTheDocument();
+  expect(within(dialog).queryByText('storage.dropboxAccount.owner')).toBeNull();
+  expect(within(dialog).getAllByRole('button')).toHaveLength(2);
+  expect(within(dialog).getByText('storage.dropboxAccount.linkLabel')).toBeInTheDocument();
+  fireEvent.click(within(dialog).getByText('common.cancel'));
+  expect(connectionStateManager.registerProvider).not.toHaveBeenCalled();
+  expect(dropboxAuthorizationParams().get('force_reauthentication')).toBe('true');
+});
+
+it.each([null, 'dbid:b'])('does not force a new sign-in after cancelling Link with remembered account %s', async id => {
+  remembered.id = id;
+  await saveToIndexedDB('entries', { id: 'existing' });
+  callback();
+  expect(await screen.findByRole('alertdialog')).toHaveAccessibleName('storage.dropboxAccount.linkTitle');
+  fireEvent.click(screen.getByText('common.cancel'));
+  expect(dropboxAuthorizationParams().has('force_reauthentication')).toBe(false);
+  expect(connectionStateManager.registerProvider).not.toHaveBeenCalled();
+});
+
 it('asks before linking a populated journal and registers in place only after confirmation', async () => {
   await saveToIndexedDB('entries', { id: 'existing' });
   const { onConfigChange } = callback();
@@ -127,6 +153,7 @@ it('offers only Switch and Cancel on an empty bound journal', async () => {
   localStorage.setItem(scopedKey('dropboxOwner'), 'dbid:a');
   callback();
   await screen.findByText('storage.dropboxAccount.switchLabel');
+  expect(screen.getByRole('alertdialog')).toHaveAccessibleName('storage.dropboxAccount.title');
   expect(screen.queryByText('storage.dropboxAccount.moveLabel')).toBeNull();
   expect(screen.queryByText('storage.dropboxAccount.linkLabel')).toBeNull();
 });
