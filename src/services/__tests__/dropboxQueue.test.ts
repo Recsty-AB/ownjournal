@@ -6,9 +6,10 @@ const provider = (accountId: string) => ({
   name: 'Dropbox', accountId, upload: vi.fn().mockResolvedValue(undefined),
 });
 let primary = provider('a');
+let notify: () => void;
 vi.mock('../connectionStateManager', () => ({
   connectionStateManager: {
-    subscribe: () => () => {},
+    subscribe: (listener: () => void) => { notify = listener; return () => {}; },
     isConnected: () => true,
     getPrimaryProvider: () => primary,
     shouldDelaySync: () => false,
@@ -31,7 +32,10 @@ describe('Dropbox upload destinations', () => {
     vi.stubGlobal('indexedDB', new IDBFactory());
     primary = provider('a');
   });
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
 
   it('restores a paused upload only for A, even if B queues the same path first', async () => {
     const queue = await start();
@@ -54,6 +58,27 @@ describe('Dropbox upload destinations', () => {
     await restarted.forceProcess();
     expect(primary.upload).toHaveBeenCalledExactlyOnceWith('/OwnJournal/same', 'only-a');
     restarted.destroy();
+  });
+
+  it('automatically resumes a parked write when its original account returns', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const queue = await start();
+    const a = primary;
+    try {
+      const sent = queue.queueUpload('pending', 'only-a');
+      primary = provider('b');
+      await queue.forceProcess();
+      expect(queue.getPendingFiles()).toEqual(['pending']);
+      expect(queue.getQueueSize()).toBe(0);
+      expect(primary.upload).not.toHaveBeenCalled();
+      primary = a;
+      notify();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(a.upload).toHaveBeenCalledExactlyOnceWith('/OwnJournal/pending', 'only-a');
+      await sent;
+    } finally {
+      queue.destroy();
+    }
   });
 
   it('checks the destination again after an in-flight upload yields', async () => {

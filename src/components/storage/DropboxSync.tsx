@@ -882,7 +882,6 @@ export const DropboxSync = ({ onConfigChange, masterKey, onRequirePassword, isPr
       if (isConnecting) return;
       finishLink.current = null;
       accountChange.cancel();
-      if (accountChange.owner) sessionStorage.setItem('dropbox-choose-account', 'true');
       setAccountChange(null);
     };
     const choose = async (choice: 'switch' | 'move' | 'link') => {

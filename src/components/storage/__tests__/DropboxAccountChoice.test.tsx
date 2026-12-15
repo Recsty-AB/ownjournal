@@ -103,6 +103,26 @@ it('asks before linking a populated journal and registers in place only after co
   expect(onConfigChange).toHaveBeenCalledWith(true, true);
 });
 
+it('can retry Link in the same dialog after saving credentials fails', async () => {
+  await saveToIndexedDB('entries', { id: 'existing' });
+  vi.spyOn(SimpleModeCredentialStorage, 'saveDropboxCredentials').mockImplementationOnce(() => {
+    throw new Error('Storage full');
+  });
+  const { api } = callback();
+  const link = await screen.findByText('storage.dropboxAccount.linkLabel');
+  fireEvent.click(link);
+  await waitFor(() => {
+    expect(localStorage.getItem(scopedKey('dropboxOwner'))).toBe('dbid:b');
+    expect(link).toBeEnabled();
+  });
+  expect(connectionStateManager.registerProvider).not.toHaveBeenCalled();
+  fireEvent.click(link);
+  await waitFor(() => expect(connectionStateManager.registerProvider).toHaveBeenCalledOnce());
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(SimpleModeCredentialStorage.hasDropboxCredentials()).toBe(true);
+  expect(api).toHaveBeenCalledTimes(2);
+});
+
 it('offers only Switch and Cancel on an empty bound journal', async () => {
   localStorage.setItem(scopedKey('dropboxOwner'), 'dbid:a');
   callback();

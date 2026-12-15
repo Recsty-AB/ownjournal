@@ -61,9 +61,10 @@ async function remember(user: string, accountId: string, previous: string | null
   const change = previous === null
     ? journals.insert({ user_id: user, account_id: accountId })
     : journals.update({ account_id: accountId }).eq('user_id', user).eq('account_id', previous);
-  // A concurrent first login or selection must start again with the new owner.
   const { error } = await change.select('account_id').single();
-  if (error) throw new Error('Cannot save Dropbox journal');
+  // A concurrent link or a lost response may have already saved this ID.
+  // Never overwrite another selection to make a retry succeed.
+  if (error && (await remoteOwner(user)) !== accountId) throw new Error('Cannot save Dropbox journal');
 }
 
 // A saved, verified token identifies this installation even if another device
@@ -107,16 +108,21 @@ export async function checkDropboxJournal(
     ]);
     session.check();
     const local = record?.value ?? localStorage.getItem(scopedKey('dropboxOwner')) ?? (session.slot || null);
-    const remote = local || restoring ? null : await remoteOwner(session.user);
-    const owner = local ?? (restoring ? id : remote);
+    let remote = local || restoring ? null : await remoteOwner(session.user);
+    const owner = local ?? remote;
+    const mismatch = owner && owner !== id;
     session.check();
     const cancel = () => {
       if (!restoring) void revokeDropboxToken(credentials.accessToken);
+      if (mismatch) sessionStorage.setItem('dropbox-choose-account', 'true');
     };
 
     const link = async () => {
       session.check();
-      if (!restoring && !local && !remote) await remember(session.user, id, null);
+      if (!restoring && !local && remote !== id) {
+        await remember(session.user, id, remote);
+        remote = id; // A credential save can fail and leave the dialog open.
+      }
       session.check();
       // Confirmation may come after the original read connection was closed.
       const current = await openDB();
@@ -137,19 +143,19 @@ export async function checkDropboxJournal(
       await onBound();
     };
 
-    // An unbound journal has no route back after a switch. Ask only to
-    // attach Dropbox in place, keeping all other providers and settings.
+    // A server hint cannot identify the local database. Even an empty
+    // journal can have drafts or receive writes from another open tab.
     const onboarding = sessionStorage.getItem('onboarding-oauth-in-progress') === 'dropbox';
     if (!local && !restoring && (count || (cached?.value && !onboarding) ||
-        pending?.value?.length || queue?.value?.length || snapshot?.value?.length)) {
+        pending?.value?.length || queue?.value?.length || snapshot?.value?.length || mismatch)) {
       throw new DropboxAccountChange(null, label, false, async choice => {
         if (choice !== 'link') throw new Error('Unbound journal');
         await link();
       }, cancel);
     }
-    if (owner && owner !== id) {
-      const ownerLabel = local && localStorage.getItem(scopedKey('dropboxLabel'));
-      throw new DropboxAccountChange(ownerLabel || owner, label, count > 0, async choice => {
+    if (local && mismatch) {
+      const ownerLabel = localStorage.getItem(scopedKey('dropboxLabel'));
+      throw new DropboxAccountChange(ownerLabel || local, label, count > 0, async choice => {
         if (choice === 'link') throw new Error('Journal already linked');
         await chooseJournal(session, credentials, label, choice, checkDestination);
       }, cancel);

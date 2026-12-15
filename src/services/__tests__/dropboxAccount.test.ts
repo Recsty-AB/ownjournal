@@ -3,6 +3,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { webcrypto } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DropboxService, restoreDropbox } from '../dropboxService';
+import { loadEditorDraft, saveEditorDraft } from '../editorDraftStore';
 import { DropboxAccountChange } from '../dropboxJournal';
 import { setCurrentUserId, scopedKey, userScopedDBName, journalPointer, currentJournal, journalScope } from '@/utils/userScope';
 import { SimpleModeCredentialStorage as simple } from '@/utils/simpleModeCredentialStorage';
@@ -16,7 +17,9 @@ import { validateTokenResponse } from '@/utils/oauth';
 
 const A = 'dbid:one';
 const B = 'dbid:two';
-const remote = vi.hoisted(() => ({ id: null as string | null, offline: false, failWrite: false }));
+const remote = vi.hoisted(() => ({
+  id: null as string | null, offline: false, failWrite: false, writes: [] as string[][],
+}));
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
     from: () => {
@@ -25,8 +28,8 @@ vi.mock('@/integrations/supabase/client', () => ({
       return {
         select() { return this; },
         eq(key: string, value: string) { if (key === 'account_id') expected = value; return this; },
-        insert(row: { account_id: string }) { next = row.account_id; return this; },
-        update(row: { account_id: string }) { next = row.account_id; return this; },
+        insert(row: { account_id: string }) { remote.writes.push(Object.keys(row).sort()); next = row.account_id; return this; },
+        update(row: { account_id: string }) { remote.writes.push(Object.keys(row).sort()); next = row.account_id; return this; },
         maybeSingle: async () => ({ data: remote.id && { account_id: remote.id }, error: remote.offline }),
         single: async () => {
           if (remote.id !== expected || remote.offline || remote.failWrite) return { error: true };
@@ -92,6 +95,7 @@ describe('Dropbox accounts sharing an email', () => {
     api.mockClear();
     sessionStorage.clear();
     remote.failWrite = false;
+    remote.writes.length = 0;
     remote.id = null;
     remote.offline = false;
     identity = A;
@@ -161,6 +165,33 @@ describe('Dropbox accounts sharing an email', () => {
     expect(api.mock.calls.filter(([url]) => url.endsWith('get_current_account'))).toHaveLength(1);
   });
 
+  it('does not revoke a stored authorization on cancelling a restore mismatch', async () => {
+    localStorage.setItem(scopedKey('dropboxOwner'), A);
+    localStorage.setItem(scopedKey('dropbox_simple_credentials'), JSON.stringify(credentials(B)));
+    identity = B;
+    const change = await restoreDropbox().catch(error => error);
+    expect(change).toBeInstanceOf(DropboxAccountChange);
+    expect(change.owner).toBe(A);
+    change.cancel();
+    expect(api.mock.calls.map(([url]) => url.split('/').pop())).toEqual(['get_current_account']);
+    expect(simple.loadDropboxCredentials().accountId).toBe(B);
+    expect(localStorage.getItem(scopedKey('dropboxOwner'))).toBe(A);
+  });
+
+  it('reports an unreadable encrypted credential instead of treating it as missing', async () => {
+    setEncryptionMode('e2e');
+    await new DropboxService().connect(credentials(A), await generateMasterKey(), false);
+    await expect(restoreDropbox(await generateMasterKey())).rejects.toThrow('Cannot unlock');
+    expect(encrypted.hasCredentials('dropbox')).toBe(true);
+    expect(simple.hasDropboxCredentials()).toBe(false);
+  });
+
+  it('rejects an oversized Dropbox ID before binding or saving credentials', async () => {
+    await expect(authorize('a'.repeat(129))).rejects.toThrow('verification failed');
+    expect(remote.writes).toEqual([]);
+    expect(simple.hasDropboxCredentials()).toBe(false);
+  });
+
   it('does not auto-register a mismatched Simple fallback in E2E mode', async () => {
     const { connectionStateManager: manager } = await import('../connectionStateManager');
     localStorage.setItem(scopedKey('disabled_cloud_providers'), JSON.stringify(['iCloud', 'Google Drive', 'Nextcloud']));
@@ -169,10 +200,20 @@ describe('Dropbox accounts sharing an email', () => {
     setEncryptionMode('e2e');
     identity = B;
     const notify = vi.fn();
-    window.addEventListener('dropbox-restore-failed', notify, { once: true });
-    await manager.ensureConnections(await generateMasterKey());
-    expect(notify).toHaveBeenCalledOnce();
-    expect(api).toHaveBeenCalledTimes(1);
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    const key = await generateMasterKey();
+    window.addEventListener('dropbox-restore-failed', notify);
+    try {
+      await manager.ensureConnections(key);
+      expect(notify).not.toHaveBeenCalled();
+      online.mockReturnValue(true);
+      await manager.ensureConnections(key);
+      await manager.ensureConnections(key);
+      expect(notify).toHaveBeenCalledOnce();
+    } finally {
+      window.removeEventListener('dropbox-restore-failed', notify);
+    }
+    expect(api).toHaveBeenCalledTimes(3);
     expect(manager.getProvider('Dropbox')).toBeNull();
     expect(encrypted.hasCredentials('dropbox')).toBe(false);
     expect(localStorage.getItem(scopedKey('dropboxOwner'))).toBe(A);
@@ -231,9 +272,66 @@ describe('Dropbox accounts sharing an email', () => {
     remote.offline = true;
     await expect(authorize(B)).rejects.toThrow('Cannot check');
     remote.offline = false;
-    expect((await mismatch(B)).owner).toBe(A);
+    const change = await mismatch(B);
+    expect(change.owner).toBeNull();
+    change.cancel();
     expect(remote.id).toBe(A);
     expect(simple.hasDropboxCredentials()).toBe(false);
+    expect(sessionStorage.getItem('dropbox-choose-account')).toBe('true');
+  });
+
+  it('links an apparently empty journal in place when only the server names another account', async () => {
+    remote.id = A;
+    const draft = { title: 'Draft', body: 'Unsaved', tags: [] };
+    await saveEditorDraft('journal', null, null, draft, null, false);
+    const original = userScopedDBName('JournalDB');
+    const change = await mismatch(B);
+    expect(change.owner).toBeNull();
+    await expect(change.select('switch')).rejects.toThrow('Unbound journal');
+    await expect(change.select('move')).rejects.toThrow('Unbound journal');
+    expect(remote.id).toBe(A);
+    await change.select('link');
+    // A tab open before the decision still writes to the original database.
+    await saveToIndexedDB('entries', { id: 'later' });
+    reload();
+    expect(userScopedDBName('JournalDB')).toBe(original);
+    expect(await loadEditorDraft('journal', null, null, false)).toMatchObject({ content: draft });
+    expect(await getFromIndexedDB('entries', 'later')).toBeDefined();
+    expect(remote.id).toBe(B);
+    expect(simple.loadDropboxCredentials().accountId).toBe(B);
+  });
+
+  it('keeps the link prompt when onboarding finds existing entries', async () => {
+    sessionStorage.setItem('onboarding-oauth-in-progress', 'dropbox');
+    await saveToIndexedDB('entries', { id: 'existing' });
+    const change = await mismatch(B);
+    expect(change.owner).toBeNull();
+    expect(simple.hasDropboxCredentials()).toBe(false);
+    expect(remote.writes).toEqual([]);
+  });
+
+  it.each([null, A])('retries Link after a credential save failure with prior server owner %s', async previous => {
+    remote.id = previous;
+    await saveToIndexedDB('entries', { id: 'existing' });
+    const change = await mismatch(B);
+    vi.spyOn(simple, 'saveDropboxCredentials').mockImplementationOnce(() => { throw new Error('Storage full'); });
+    await expect(change.select('link')).rejects.toThrow('Storage full');
+    expect(remote.id).toBe(B);
+    await change.select('link');
+    expect(simple.loadDropboxCredentials().accountId).toBe(B);
+    expect(remote.writes).toHaveLength(1);
+  });
+
+  it('accepts a concurrent link to the same account but never overwrites a different selection', async () => {
+    await saveToIndexedDB('entries', { id: 'existing' });
+    const change = await mismatch(B);
+    remote.id = A;
+    await expect(change.select('link')).rejects.toThrow('Cannot save');
+    expect(simple.hasDropboxCredentials()).toBe(false);
+    expect(remote.id).toBe(A);
+    remote.id = B;
+    await change.select('link');
+    expect(simple.loadDropboxCredentials().accountId).toBe(B);
   });
 
   it('moves local entries only by choice, without replaying old deletes or queued writes', async () => {
@@ -510,6 +608,7 @@ describe('Dropbox accounts sharing an email', () => {
     await choice.select('switch');
     reload();
     expect(remote.id).toBe(B);
+    expect(remote.writes).toEqual([['account_id', 'user_id'], ['account_id']]);
     expect(localStorage.getItem(scopedKey('dropboxLabel'))).toBe(choice.selected);
   });
 });

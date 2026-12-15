@@ -20,6 +20,7 @@ class ConnectionStateManager {
   private listeners = new Set<ConnectionListener>();
   private recentlyDisconnected = new Map<string, number>(); // Track recently disconnected providers
   private ensureConnectionsInProgress = false;
+  private dropboxRestoreFailureReported = false;
   /** Skip iCloud auto-connect until this timestamp (avoids hammering 421 when origin not allowed) */
   private icloudSkipAutoConnectUntil = 0;
   
@@ -395,7 +396,12 @@ class ConnectionStateManager {
       }
     } catch (error) {
       if (name === 'Dropbox') {
-        window.dispatchEvent(new Event('dropbox-restore-failed'));
+        // Startup can attempt several restores. Offline launches retry on
+        // the online event and should not consume the one notification.
+        if (navigator.onLine && !this.dropboxRestoreFailureReported) {
+          this.dropboxRestoreFailureReported = true;
+          window.dispatchEvent(new Event('dropbox-restore-failed'));
+        }
       } else if (import.meta.env.DEV) {
         console.warn(`❌ Could not auto-bind ${name}:`, error);
       }
