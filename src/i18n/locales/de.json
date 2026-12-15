@@ -956,6 +956,17 @@
     "googleDevInstructions": "VITE_GOOGLE_CLIENT_ID in der .env-Datei konfigurieren",
     "googleSimpleModeWarning": "Zugangsdaten im einfachen Modus unverschlüsselt gespeichert",
     "dropbox": "Dropbox",
+    "dropboxAccount": {
+      "title": "Anderes Dropbox-Konto",
+      "owner": "Ihr Tagebuch auf diesem Gerät gehört zum Dropbox-Konto {{owner}}.",
+      "unknown": "Zu welchem Dropbox-Konto Ihr Tagebuch auf diesem Gerät gehört, lässt sich nicht feststellen.",
+      "selected": "Sie haben das Dropbox-Konto {{account}} ausgewählt.",
+      "switchLabel": "Konto wechseln",
+      "switchHint": "Für das ausgewählte Konto führen Sie auf diesem Gerät ein eigenes Tagebuch, getrennt von Ihrem bisherigen.",
+      "moveLabel": "Tagebuch übertragen",
+      "moveHint": "Die Einträge auf diesem Gerät werden mit dem ausgewählten Konto synchronisiert. Bereits in Dropbox gespeicherte Dateien bleiben im bisherigen Konto.",
+      "reconnect": "Nach dem Neuladen der App müssen Sie Dropbox möglicherweise erneut verbinden, um den Vorgang abzuschließen."
+    },
     "dropboxDesc": "Verschlüsselte Einträge mit Dropbox synchronisieren.",
     "connectDropbox": "Dropbox verbinden",
     "dropboxConnected": "Mit Dropbox verbunden",

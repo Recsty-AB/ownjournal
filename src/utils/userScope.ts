@@ -8,10 +8,28 @@
  */
 
 let _currentUserId: string | null = null;
+// Pin the open journal for this page's lifetime. An old tab must never start
+// using another journal's keys or database midway through an async operation.
+let journal = '';
+
+export function journalPointer(user: string): string {
+  return `u:${user}:activeJournal`;
+}
+
+export function currentJournal(): string {
+  return journal;
+}
+
+export function journalScope(user: string, slot: string): string {
+  return slot ? `${user}:journal:${encodeURIComponent(slot)}` : user;
+}
 
 /** Set the active user ID. Call immediately when auth resolves or clears. */
 export function setCurrentUserId(userId: string | null): void {
-  _currentUserId = userId;
+  if (_currentUserId !== userId) {
+    journal = userId ? localStorage.getItem(journalPointer(userId)) ?? '' : '';
+    _currentUserId = userId;
+  }
 }
 
 /** Returns the current user ID, or null if not authenticated. */
@@ -26,7 +44,9 @@ export function getCurrentUserId(): string | null {
  */
 export function scopedKey(key: string): string {
   if (!_currentUserId) return key;
-  return `u:${_currentUserId}:${key}`;
+  // Subscription usage belongs to the signed-in user across all journals.
+  if (key === 'ai_usage_limits' || key.startsWith('ai_yearly_entry_')) return `u:${_currentUserId}:${key}`;
+  return `u:${journalScope(_currentUserId, journal)}:${key}`;
 }
 
 /**
@@ -35,7 +55,7 @@ export function scopedKey(key: string): string {
  */
 export function userScopedDBName(baseName: string): string {
   if (!_currentUserId) return baseName;
-  return `${baseName}_${_currentUserId}`;
+  return `${baseName}_${journalScope(_currentUserId, journal)}`;
 }
 
 /**

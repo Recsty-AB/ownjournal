@@ -103,9 +103,19 @@ ipcMain.handle('oauth:start', async (event, authUrl) => {
       }
     });
 
+    // Dropbox uses the same registered HTTPS redirect as mobile. Intercept
+    // only that exact destination, before sending the code to a web page.
+    const redirect = new URL(authUrl).searchParams.get('redirect_uri');
+    const isCallback = url => {
+      if (url.startsWith('ownjournal://')) return true;
+      const target = new URL(url);
+      return redirect === 'https://app.ownjournal.app/storage-callback' &&
+        target.origin + target.pathname === redirect;
+    };
+
     // Intercept navigation to catch redirect
     oauthWindow.webContents.on('will-redirect', (event, url) => {
-      if (url.startsWith('ownjournal://')) {
+      if (isCallback(url)) {
         event.preventDefault();
         if (oauthCallback) {
           oauthCallback(url);
@@ -117,7 +127,7 @@ ipcMain.handle('oauth:start', async (event, authUrl) => {
 
     // Also check on did-navigate
     oauthWindow.webContents.on('did-navigate', (event, url) => {
-      if (url.startsWith('ownjournal://')) {
+      if (isCallback(url)) {
         if (oauthCallback) {
           oauthCallback(url);
           oauthCallback = null;

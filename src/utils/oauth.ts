@@ -3,6 +3,7 @@
  * PKCE (Proof Key for Code Exchange) allows public clients to securely use OAuth
  */
 
+import { scopedKey } from './userScope';
 import { buildAppLink } from '@/config/app';
 
 /**
@@ -62,7 +63,7 @@ export function getProviderFromState(state: string): string | null {
  * - Capacitor/Electron: Memory only (no redirect, more secure)
  * Expires after 10 minutes to prevent stale state attacks
  */
-const pkceStore = new Map<string, { verifier: string; state: string; expiresAt: number }>();
+const pkceStore = new Map<string, { verifier: string; state: string; expiresAt: number; journal?: string }>();
 
 // Helper to detect if we should use sessionStorage (web only, not Capacitor/Electron)
 function shouldUseSessionStorage(): boolean {
@@ -80,7 +81,10 @@ function shouldUseSessionStorage(): boolean {
 
 export function storePKCEVerifier(provider: string, verifier: string, state: string): void {
   const expiresAt = Date.now() + (10 * 60 * 1000);
-  const data = { verifier, state, expiresAt };
+  const data = {
+    verifier, state, expiresAt,
+    journal: provider === 'dropbox' ? scopedKey('dropboxOwner') : undefined,
+  };
   
   if (shouldUseSessionStorage()) {
     // Web: Use sessionStorage to persist across OAuth redirects
@@ -170,7 +174,8 @@ export function retrievePKCEVerifier(provider: string, returnedState: string): s
   }
   
   // Validate state to prevent CSRF
-  if (data.state !== returnedState) {
+  if (data.state !== returnedState ||
+      (provider === 'dropbox' && data.journal !== scopedKey('dropboxOwner'))) {
     console.error('[OAuth] State mismatch - potential CSRF attack');
     pkceStore.delete(provider);
     if (shouldUseSessionStorage()) {
@@ -193,6 +198,7 @@ export function retrievePKCEVerifier(provider: string, returnedState: string): s
  * Validate OAuth token response
  */
 export interface TokenResponse {
+  account_id?: string;
   access_token: string;
   refresh_token: string;
   expires_in: number;
@@ -223,6 +229,7 @@ export function validateTokenResponse(data: any, expectedScopes?: string[]): Tok
   }
   
   return {
+    ...(data.account_id !== undefined && { account_id: data.account_id }),
     access_token: data.access_token,
     refresh_token: data.refresh_token,
     expires_in: data.expires_in,

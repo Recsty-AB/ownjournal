@@ -936,6 +936,17 @@
     "googleDevInstructions": ".env 파일에서 VITE_GOOGLE_CLIENT_ID를 설정하세요",
     "googleSimpleModeWarning": "단순 모드에서는 자격 증명이 암호화되지 않고 저장됨",
     "dropbox": "Dropbox",
+    "dropboxAccount": {
+      "title": "Dropbox 계정이 다릅니다",
+      "owner": "이 일기장의 Dropbox 계정: {{owner}}",
+      "unknown": "이 일기장의 이전 Dropbox 계정을 확인할 수 없습니다.",
+      "selected": "선택한 계정: {{account}}",
+      "switchLabel": "계정 전환",
+      "switchHint": "선택한 계정용 일기장을 이 기기에서 따로 사용합니다. 현재 일기장은 별도로 보관됩니다.",
+      "moveLabel": "일기장 옮기기",
+      "moveHint": "선택한 계정과 이 기기의 항목을 동기화합니다. 기존 Dropbox 파일은 원래 계정에 그대로 남습니다.",
+      "reconnect": "앱이 다시 로드된 뒤 마무리하려면 Dropbox에 다시 연결해야 할 수도 있습니다."
+    },
     "dropboxDesc": "암호화된 일기 항목을 Dropbox와 동기화하세요.",
     "connectDropbox": "Dropbox 연결",
     "dropboxConnected": "Dropbox에 연결됨",

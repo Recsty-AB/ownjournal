@@ -956,6 +956,17 @@
     "googleDevInstructions": "Konfigurer VITE_GOOGLE_CLIENT_ID i .env-filen",
     "googleSimpleModeWarning": "Påloggingsopplysninger lagres ukryptert i enkel modus",
     "dropbox": "Dropbox",
+    "dropboxAccount": {
+      "title": "En annen Dropbox-konto",
+      "owner": "Dagboken på denne enheten er knyttet til Dropbox-kontoen {{owner}}.",
+      "unknown": "Det går ikke å se hvilken Dropbox-konto dagboken på denne enheten er knyttet til.",
+      "selected": "Du har valgt Dropbox-kontoen {{account}}.",
+      "switchLabel": "Bytt konto",
+      "switchHint": "Den valgte kontoen får en egen dagbok på denne enheten. Dagboken du har nå, holdes atskilt.",
+      "moveLabel": "Flytt dagboken",
+      "moveHint": "Innleggene på denne enheten synkroniseres med den valgte kontoen. De gamle Dropbox-filene blir liggende i den opprinnelige kontoen.",
+      "reconnect": "Når appen er lastet inn på nytt, må du kanskje koble til Dropbox igjen for å fullføre."
+    },
     "dropboxDesc": "Synkroniser krypterte dagbokinnlegg med Dropbox.",
     "connectDropbox": "Koble til Dropbox",
     "dropboxConnected": "Koblet til Dropbox",

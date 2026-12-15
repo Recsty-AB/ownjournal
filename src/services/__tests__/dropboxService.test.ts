@@ -2,6 +2,16 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { DropboxService } from '../dropboxService';
 import type { DropboxCredentials } from '@/utils/cloudCredentialStorage';
 
+// These tests isolate file API behaviour. The account and persistence
+// boundary is exercised with real IndexedDB transactions in dropboxAccount.test.
+vi.mock('../dropboxJournal', () => ({ checkDropboxJournal: vi.fn() }));
+vi.mock('@/utils/dropboxAccount', () => ({
+  dropboxSession: () => ({ check: vi.fn() }),
+  assertDropboxOwner: vi.fn(),
+  invalidateDropboxSession: vi.fn(),
+  verifyDropboxAccount: vi.fn(async () => 'account-a'),
+}));
+
 // Mock the dependencies
 vi.mock('@/utils/cloudCredentialStorage', () => ({
   CloudCredentialStorage: {
@@ -51,6 +61,7 @@ describe('DropboxService', () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.clearAllMocks();
   });
 
@@ -97,9 +108,6 @@ describe('DropboxService', () => {
         expiresAt: Date.now() - 1000, // Expired
       };
 
-      await service.connect(expiredCredentials, mockMasterKey);
-
-      // Refresh token call
       mockFetch.mockResolvedValueOnce({
         ok: true,
         json: async () => ({
@@ -108,6 +116,9 @@ describe('DropboxService', () => {
         }),
       });
 
+      await service.connect(expiredCredentials, mockMasterKey);
+
+      // Refresh token call
       // Actual API call
       mockFetch.mockResolvedValueOnce({
         ok: true,
@@ -140,9 +151,8 @@ describe('DropboxService', () => {
         text: async () => 'invalid_grant',
       });
 
-      await service.connect(expiredCredentials, mockMasterKey);
-
-      await expect(service.listFiles('')).rejects.toThrow();
+      await expect(service.connect(expiredCredentials, mockMasterKey)).rejects.toThrow();
+      expect(service.isConnected).toBe(false);
     });
 
     it('should handle concurrent refresh requests', async () => {
@@ -172,7 +182,9 @@ describe('DropboxService', () => {
         };
       });
 
-      await service.connect(expiredCredentials, mockMasterKey);
+      const now = Date.now();
+      await service.connect({ ...expiredCredentials, expiresAt: now + 3600000 }, mockMasterKey);
+      vi.spyOn(Date, 'now').mockReturnValue(now + 3600001);
 
       // Make multiple concurrent requests
       await Promise.all([

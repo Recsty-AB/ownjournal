@@ -936,6 +936,17 @@
     "googleDevInstructions": "Cấu hình VITE_GOOGLE_CLIENT_ID trong tệp .env",
     "googleSimpleModeWarning": "Thông tin đăng nhập lưu không mã hóa ở chế độ đơn giản",
     "dropbox": "Dropbox",
+    "dropboxAccount": {
+      "title": "Tài khoản Dropbox khác",
+      "owner": "Nhật ký hiện tại thuộc tài khoản {{owner}}.",
+      "unknown": "Không xác định được nhật ký hiện tại thuộc tài khoản Dropbox nào.",
+      "selected": "Bạn vừa chọn tài khoản {{account}}.",
+      "switchLabel": "Chuyển sang tài khoản này",
+      "switchHint": "Dùng một nhật ký riêng trên thiết bị này cho tài khoản vừa chọn. Nhật ký hiện tại vẫn được lưu tách biệt.",
+      "moveLabel": "Di chuyển nhật ký",
+      "moveHint": "Bài viết trên thiết bị này sẽ được đồng bộ với tài khoản vừa chọn. Các tệp cũ trên Dropbox vẫn còn trong tài khoản ban đầu.",
+      "reconnect": "Sau khi ứng dụng tải lại, có thể bạn sẽ cần kết nối lại Dropbox để hoàn tất."
+    },
     "dropboxDesc": "Đồng bộ bài viết đã mã hóa với Dropbox.",
     "connectDropbox": "Kết nối Dropbox",
     "dropboxConnected": "Đã kết nối Dropbox",

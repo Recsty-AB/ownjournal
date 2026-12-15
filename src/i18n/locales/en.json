@@ -956,6 +956,17 @@
     "googleDevInstructions": "Configure VITE_GOOGLE_CLIENT_ID in .env file",
     "googleSimpleModeWarning": "Credentials stored without encryption in simple mode",
     "dropbox": "Dropbox",
+    "dropboxAccount": {
+      "title": "Different Dropbox Account",
+      "owner": "This journal belongs to the Dropbox account {{owner}}.",
+      "unknown": "We couldn't tell which Dropbox account this journal belongs to.",
+      "selected": "You selected the Dropbox account {{account}}.",
+      "switchLabel": "Switch Accounts",
+      "switchHint": "Use a separate journal on this device for the selected account. Your current journal stays here.",
+      "moveLabel": "Move Journal",
+      "moveHint": "Sync the entries on this device with the selected account. Files in the original Dropbox account stay there.",
+      "reconnect": "After the app reloads, you may need to connect Dropbox again."
+    },
     "dropboxDesc": "Sync your encrypted journal entries with Dropbox.",
     "connectDropbox": "Connect Dropbox",
     "dropboxConnected": "Connected to Dropbox",

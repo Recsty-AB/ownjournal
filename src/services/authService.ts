@@ -120,12 +120,12 @@ export class AuthService {
     }
     
     // Build authorization URL
-    const redirectUri = config.redirectUri || getOAuthRedirectUri();
+    const redirectUri = config.redirectUri || getOAuthRedirectUri(config.provider);
     const authUrl = new URL(config.authUrl);
     authUrl.searchParams.set('client_id', config.clientId);
     authUrl.searchParams.set('redirect_uri', redirectUri);
     authUrl.searchParams.set('response_type', 'code');
-    authUrl.searchParams.set('scope', config.scopes.join(' '));
+    if (config.scopes.length) authUrl.searchParams.set('scope', config.scopes.join(' '));
     authUrl.searchParams.set('state', state);
     authUrl.searchParams.set('code_challenge', codeChallenge);
     authUrl.searchParams.set('code_challenge_method', 'S256');
@@ -188,7 +188,7 @@ export class AuthService {
       }
       
       // Exchange code for tokens
-      const redirectUri = finalConfig.redirectUri || getOAuthRedirectUri();
+      const redirectUri = finalConfig.redirectUri || getOAuthRedirectUri(finalConfig.provider);
       const tokens = await this.exchangeCodeForTokens(
         finalConfig,
         code,
@@ -238,7 +238,7 @@ export class AuthService {
       authUrl.searchParams.set('client_id', effectiveClientId);
       authUrl.searchParams.set('redirect_uri', redirectUri);
       authUrl.searchParams.set('response_type', 'code');
-      authUrl.searchParams.set('scope', config.scopes.join(' '));
+      if (config.scopes.length) authUrl.searchParams.set('scope', config.scopes.join(' '));
       authUrl.searchParams.set('state', state);
       authUrl.searchParams.set('code_challenge', codeChallenge);
       authUrl.searchParams.set('code_challenge_method', 'S256');
@@ -278,6 +278,10 @@ export class AuthService {
         // Set up deep link listener (await the promise)
         const listener = await App.addListener('appUrlOpen', async (data: any) => {
           if (isResolved) return;
+          if (config.provider === 'dropbox') {
+            const callback = data.url.split(/[?#]/)[0];
+            if (callback !== redirectUri && callback !== buildDeepLink('/storage-callback')) return;
+          }
           isResolved = true;
           clearTimeout(timeout);
           
@@ -441,12 +445,13 @@ export class AuthService {
       storePKCEVerifier(config.provider, codeVerifier, state);
       
       // Build authorization URL with deep link redirect
-      const redirectUri = config.redirectUri || buildDeepLink('/oauth/callback');
+      const redirectUri = config.redirectUri || (config.provider === 'dropbox'
+        ? getOAuthRedirectUri('dropbox') : buildDeepLink('/oauth/callback'));
       const authUrl = new URL(config.authUrl);
       authUrl.searchParams.set('client_id', config.clientId);
       authUrl.searchParams.set('redirect_uri', redirectUri);
       authUrl.searchParams.set('response_type', 'code');
-      authUrl.searchParams.set('scope', config.scopes.join(' '));
+      if (config.scopes.length) authUrl.searchParams.set('scope', config.scopes.join(' '));
       authUrl.searchParams.set('state', state);
       authUrl.searchParams.set('code_challenge', codeChallenge);
       authUrl.searchParams.set('code_challenge_method', 'S256');
@@ -472,6 +477,9 @@ export class AuthService {
       
       // Parse callback URL
       const url = new URL(callbackUrl);
+      if (config.provider === 'dropbox' && url.origin + url.pathname !== redirectUri) {
+        throw new Error('Unexpected Dropbox redirect');
+      }
       const code = url.searchParams.get('code');
       const returnedState = url.searchParams.get('state');
       const error = url.searchParams.get('error');
@@ -560,7 +568,8 @@ export class AuthService {
     provider: 'google-drive' | 'dropbox',
     refreshToken: string,
     clientId: string,
-    tokenUrl: string
+    tokenUrl: string,
+    expectedAccountId?: string
   ): Promise<TokenResponse> {
     const body = new URLSearchParams({
       refresh_token: refreshToken,
@@ -577,8 +586,7 @@ export class AuthService {
     });
     
     if (!response.ok) {
-      const error = await response.text();
-      throw new Error(`Token refresh failed: ${error}`);
+      throw new Error('Token refresh failed');
     }
     
     const data = await response.json();
@@ -588,7 +596,15 @@ export class AuthService {
       data.refresh_token = refreshToken;
     }
     
-    return validateTokenResponse(data);
+    const tokens = validateTokenResponse(data);
+    if (provider === 'dropbox') {
+      if (!expectedAccountId || (tokens.account_id !== undefined && tokens.account_id !== expectedAccountId)) {
+        throw new Error('Dropbox account verification failed');
+      }
+      const { verifyDropboxAccount } = await import('@/utils/dropboxAccount');
+      tokens.account_id = await verifyDropboxAccount(tokens.access_token, expectedAccountId);
+    }
+    return tokens;
   }
   
   /**

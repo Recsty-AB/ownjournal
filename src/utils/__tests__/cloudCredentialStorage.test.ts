@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { scopedKey, setCurrentUserId } from '../userScope';
 import { CloudCredentialStorage } from '../cloudCredentialStorage';
 import type { NextcloudCredentials, GoogleDriveCredentials, DropboxCredentials } from '../cloudCredentialStorage';
 
@@ -29,6 +30,7 @@ describe('CloudCredentialStorage', () => {
 
   beforeEach(() => {
     localStorage.clear();
+    setCurrentUserId(null);
     mockMasterKey = {} as CryptoKey;
   });
 
@@ -64,7 +66,10 @@ describe('CloudCredentialStorage', () => {
     });
 
     it('should save Dropbox credentials', async () => {
+      setCurrentUserId('journal-user');
+      localStorage.setItem(scopedKey('dropboxOwner'), 'dbid:a');
       const credentials: DropboxCredentials = {
+        accountId: 'dbid:a',
         provider: 'dropbox',
         accessToken: 'dbx_access',
         refreshToken: 'dbx_refresh',
@@ -73,7 +78,7 @@ describe('CloudCredentialStorage', () => {
 
       await CloudCredentialStorage.saveCredentials(credentials, mockMasterKey);
 
-      const stored = localStorage.getItem('cloud_credentials_dropbox_encrypted');
+      const stored = localStorage.getItem(scopedKey('cloud_credentials_dropbox_encrypted'));
       expect(stored).toBeTruthy();
     });
   });

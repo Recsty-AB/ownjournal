@@ -2885,6 +2885,13 @@ const Index = () => {
           sessionStorage.setItem('settings-dialog-open', 'true');
           sessionStorage.setItem('onboarding-oauth-in-progress', pendingOAuthProvider);
           
+          if (oauthKey === 'dropbox' && !(await import('@/utils/platformDetection')).getPlatformInfo().isWeb) {
+            // Native PKCE state lives in memory. Keep the renderer alive.
+            sessionStorage.setItem('start-native-dropbox', 'true');
+            setSettingsDefaultTab('storage');
+            setShowSettings(true);
+            return;
+          }
           // Start OAuth - will redirect away from page
           const result = await initiateOAuth(oauthKey);
           if (!result.success) {

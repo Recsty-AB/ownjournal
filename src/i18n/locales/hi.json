@@ -956,6 +956,17 @@
     "googleDevInstructions": ".env फाइल में VITE_GOOGLE_CLIENT_ID कॉन्फ़िगर करें",
     "googleSimpleModeWarning": "सिंपल मोड में क्रेडेंशियल बिना एन्क्रिप्शन के स्टोर होते हैं",
     "dropbox": "Dropbox",
+    "dropboxAccount": {
+      "title": "अलग Dropbox खाता",
+      "owner": "इस डिवाइस पर रखी आपकी जर्नल इस Dropbox खाते की है: {{owner}}",
+      "unknown": "पता नहीं चल सका कि इस डिवाइस पर रखी आपकी जर्नल किस Dropbox खाते की है।",
+      "selected": "आपने यह Dropbox खाता चुना है: {{account}}",
+      "switchLabel": "खाता स्विच करें",
+      "switchHint": "इस डिवाइस पर चुने गए खाते के लिए अलग जर्नल इस्तेमाल होगी। आपकी मौजूदा जर्नल उससे अलग रखी जाएगी।",
+      "moveLabel": "जर्नल ले जाएं",
+      "moveHint": "इस डिवाइस की प्रविष्टियां चुने गए खाते के साथ सिंक होंगी। Dropbox में पहले से मौजूद फाइलें पिछले खाते में ही रहेंगी।",
+      "reconnect": "ऐप दोबारा लोड होने के बाद हो सकता है कि यह प्रक्रिया पूरी करने के लिए आपको Dropbox पुनः कनेक्ट करना पड़े।"
+    },
     "dropboxDesc": "अपनी एन्क्रिप्टेड जर्नल प्रविष्टियों को Dropbox के साथ सिंक करें।",
     "connectDropbox": "Dropbox कनेक्ट करें",
     "dropboxConnected": "Dropbox से कनेक्टेड",

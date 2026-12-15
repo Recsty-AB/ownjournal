@@ -45,7 +45,6 @@ const StorageOAuthCallback = () => {
       if (!isNativeApp) {
         const deepLink = buildDeepLink('/storage-callback', window.location.search);
         setDeepLinkUrl(deepLink);
-        console.log('[StorageCallback] Redirecting to native app via deep link:', deepLink);
         window.location.replace(deepLink);
 
         // If the scheme redirect didn't navigate away (desktop browser, or no app installed),
@@ -57,7 +56,6 @@ const StorageOAuthCallback = () => {
       }
 
       if (error) {
-        console.error('[StorageCallback] OAuth error:', error, errorDescription);
         setStatus('error');
         setErrorMessage(errorDescription || error);
 

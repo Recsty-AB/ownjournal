@@ -83,7 +83,6 @@ export const ProviderTransfer = ({ connectedProviderCount = 0, onDisconnectProvi
       const disconnectFn = (service as { disconnect?: () => void | Promise<void> })?.disconnect;
       if (disconnectFn) try { await Promise.resolve(disconnectFn.call(service)); } catch {}
       if (transferSource === 'Google Drive') { CloudCredentialStorage.clearCredentials('google-drive'); SimpleModeCredentialStorage.clearGoogleDriveCredentials(); }
-      else if (transferSource === 'Dropbox') { CloudCredentialStorage.clearCredentials('dropbox'); SimpleModeCredentialStorage.clearDropboxCredentials(); }
       else if (transferSource === 'Nextcloud') { CloudCredentialStorage.clearCredentials('nextcloud'); localStorage.removeItem('nextcloud_simple_credentials'); }
       else if (transferSource === 'iCloud') { CloudCredentialStorage.clearCredentials('icloud'); SimpleModeCredentialStorage.clearICloudCredentials(); }
       if (onDisconnectProvider) onDisconnectProvider(transferSource);

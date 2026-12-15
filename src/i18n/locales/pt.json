@@ -976,6 +976,17 @@
     "googleDevInstructions": "Configure VITE_GOOGLE_CLIENT_ID no ficheiro .env",
     "googleSimpleModeWarning": "Credenciais armazenadas sem encriptação no modo Simples",
     "dropbox": "Dropbox",
+    "dropboxAccount": {
+      "title": "Outra conta Dropbox",
+      "owner": "O diário deste dispositivo está associado à conta Dropbox {{owner}}.",
+      "unknown": "Não é possível saber a que conta Dropbox está associado o diário deste dispositivo.",
+      "selected": "Conta selecionada: {{account}}",
+      "switchLabel": "Mudar de conta",
+      "switchHint": "Neste dispositivo, a conta selecionada passa a ter um diário próprio. O diário atual mantém-se à parte.",
+      "moveLabel": "Mover o diário",
+      "moveHint": "As entradas deste dispositivo passam a ser sincronizadas com a conta selecionada. Os ficheiros antigos ficam na conta Dropbox original.",
+      "reconnect": "Depois de a aplicação ser recarregada, poderá ter de voltar a ligar o Dropbox para concluir."
+    },
     "dropboxDesc": "Sincronize as suas entradas do diário encriptadas com o Dropbox.",
     "connectDropbox": "Ligar o Dropbox",
     "dropboxConnected": "Ligado ao Dropbox",

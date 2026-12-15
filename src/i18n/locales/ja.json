@@ -936,6 +936,17 @@
     "googleDevInstructions": ".envファイルでVITE_GOOGLE_CLIENT_IDを設定してください",
     "googleSimpleModeWarning": "シンプルモードでは認証情報は暗号化されずに保存されます",
     "dropbox": "Dropbox",
+    "dropboxAccount": {
+      "title": "Dropboxアカウントが異なります",
+      "owner": "この日記のアカウント：{{owner}}",
+      "unknown": "この日記のアカウントを確認できません。",
+      "selected": "選択したアカウント：{{account}}",
+      "switchLabel": "アカウントを切り替える",
+      "switchHint": "選択したアカウント用に、このデバイスで別の日記を使います。今の日記とは混ざりません。",
+      "moveLabel": "日記を移動する",
+      "moveHint": "このデバイスの日記を、選択したアカウントと同期します。元のアカウントのファイルはDropboxにそのまま残ります。",
+      "reconnect": "アプリの再読み込み後、完了までにDropboxへの再接続が必要な場合があります。"
+    },
     "dropboxDesc": "暗号化された日記をDropboxと同期します。",
     "connectDropbox": "Dropboxに接続",
     "dropboxConnected": "Dropboxに接続しました",

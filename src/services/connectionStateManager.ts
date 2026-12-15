@@ -200,39 +200,8 @@ class ConnectionStateManager {
         { 
           name: 'Dropbox', 
           connect: async () => {
-            const { DropboxService } = await import('@/services/dropboxService');
-            let credentials = null;
-            
-            // Primary: E2E encrypted credentials
-            if (encryptionMode === 'e2e' && masterKey) {
-              credentials = await CloudCredentialStorage.loadCredentials('dropbox', masterKey);
-            }
-            
-            // Fallback: Simple mode credentials
-            if (!credentials && encryptionMode === 'simple') {
-              credentials = SimpleModeCredentialStorage.loadDropboxCredentials();
-            }
-            
-            // NEW: Additional fallback for E2E mode - check simple storage too
-            if (!credentials && encryptionMode === 'e2e' && masterKey) {
-              const simpleCredentials = SimpleModeCredentialStorage.loadDropboxCredentials();
-              if (simpleCredentials) {
-                // Migrate to E2E storage and use
-                await CloudCredentialStorage.saveCredentials(simpleCredentials, masterKey);
-                SimpleModeCredentialStorage.clearDropboxCredentials();
-                credentials = simpleCredentials;
-                if (import.meta.env.DEV) {
-                  console.log('🔄 [Dropbox] Migrated credentials from Simple to E2E storage');
-                }
-              }
-            }
-            
-            if (credentials) {
-              const service = new DropboxService();
-              await service.connect(credentials, masterKey || null);
-              return service;
-            }
-            return null;
+            const { restoreDropbox } = await import('@/services/dropboxService');
+            return restoreDropbox(masterKey);
           }
         },
         { 
@@ -438,6 +407,10 @@ class ConnectionStateManager {
    * This is the ONLY way to mark a provider as connected
    */
   registerProvider(name: string, service: CloudProvider): void {
+    if (name === 'Dropbox') {
+      if (!service.assertCurrentAccount) throw new Error('Unverified Dropbox connection');
+      service.assertCurrentAccount();
+    }
     const wasConnected = this.connections.has(name);
     
     // CRITICAL: If there's already a primary and we're adding a NEW provider,

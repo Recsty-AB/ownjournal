@@ -956,6 +956,17 @@
     "googleDevInstructions": "Stel VITE_GOOGLE_CLIENT_ID in het .env-bestand in",
     "googleSimpleModeWarning": "Inloggegevens onversleuteld opgeslagen in eenvoudige modus",
     "dropbox": "Dropbox",
+    "dropboxAccount": {
+      "title": "Ander Dropbox-account",
+      "owner": "Uw dagboek op dit apparaat hoort bij Dropbox-account {{owner}}.",
+      "unknown": "Het is niet bekend bij welk Dropbox-account uw dagboek op dit apparaat hoort.",
+      "selected": "U heeft Dropbox-account {{account}} gekozen.",
+      "switchLabel": "Account wisselen",
+      "switchHint": "U krijgt op dit apparaat een apart dagboek voor het gekozen account. Uw huidige dagboek blijft daar los van.",
+      "moveLabel": "Dagboek overzetten",
+      "moveHint": "De items op dit apparaat worden gesynchroniseerd met het gekozen account. Bestanden in het oorspronkelijke Dropbox-account blijven daar staan.",
+      "reconnect": "Nadat de app opnieuw is geladen, moet u mogelijk nog een keer verbinding maken met Dropbox om dit af te ronden."
+    },
     "dropboxDesc": "Synchroniseer uw versleutelde dagboekitems met Dropbox.",
     "connectDropbox": "Dropbox verbinden",
     "dropboxConnected": "Verbonden met Dropbox",

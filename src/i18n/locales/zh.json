@@ -936,6 +936,17 @@
     "googleDevInstructions": "在 .env 文件中配置 VITE_GOOGLE_CLIENT_ID",
     "googleSimpleModeWarning": "简单模式下凭据未加密存储",
     "dropbox": "Dropbox",
+    "dropboxAccount": {
+      "title": "Dropbox 账户不一致",
+      "owner": "此设备上的日记属于 Dropbox 账户 {{owner}}。",
+      "unknown": "无法确定此设备上的日记属于哪个 Dropbox 账户。",
+      "selected": "您刚才选择的账户是 {{account}}。",
+      "switchLabel": "切换账户",
+      "switchHint": "在此设备上为所选账户使用另一个日记，当前日记单独保留。",
+      "moveLabel": "迁移日记",
+      "moveHint": "此设备上的条目将与所选账户同步。之前的 Dropbox 文件仍保留在原账户中。",
+      "reconnect": "应用重新加载后，可能需要再次连接 Dropbox 才能完成操作。"
+    },
     "dropboxDesc": "将您的加密日记条目与 Dropbox 同步。",
     "connectDropbox": "连接 Dropbox",
     "dropboxConnected": "已连接到 Dropbox",

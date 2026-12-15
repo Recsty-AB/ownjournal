@@ -936,6 +936,17 @@
     "googleDevInstructions": "ตั้งค่า VITE_GOOGLE_CLIENT_ID ในไฟล์ .env",
     "googleSimpleModeWarning": "ข้อมูลรับรองจัดเก็บโดยไม่เข้ารหัสในโหมดง่าย",
     "dropbox": "Dropbox",
+    "dropboxAccount": {
+      "title": "บัญชี Dropbox ไม่ตรงกัน",
+      "owner": "สมุดบันทึกนี้เป็นของบัญชี Dropbox {{owner}}",
+      "unknown": "ระบุไม่ได้ว่าสมุดบันทึกนี้เป็นของบัญชี Dropbox ใด",
+      "selected": "บัญชีที่คุณเลือก: {{account}}",
+      "switchLabel": "สลับบัญชี",
+      "switchHint": "ใช้สมุดบันทึกอีกเล่มบนอุปกรณ์นี้สำหรับบัญชีที่เลือก โดยเก็บสมุดบันทึกเล่มปัจจุบันแยกไว้ต่างหาก",
+      "moveLabel": "ย้ายสมุดบันทึก",
+      "moveHint": "ซิงค์รายการบันทึกบนอุปกรณ์นี้กับบัญชีที่เลือก ไฟล์ในบัญชี Dropbox เดิมจะยังคงอยู่ในบัญชีนั้น",
+      "reconnect": "หลังจากแอปโหลดใหม่ คุณอาจต้องเชื่อมต่อ Dropbox อีกครั้งเพื่อให้ขั้นตอนนี้เสร็จสมบูรณ์"
+    },
     "dropboxDesc": "ซิงค์รายการสมุดบันทึกเข้ารหัสกับ Dropbox",
     "connectDropbox": "เชื่อมต่อ Dropbox",
     "dropboxConnected": "เชื่อมต่อ Dropbox แล้ว",

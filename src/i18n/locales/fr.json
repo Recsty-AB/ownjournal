@@ -976,6 +976,17 @@
     "googleDevInstructions": "Configurez VITE_GOOGLE_CLIENT_ID dans le fichier .env",
     "googleSimpleModeWarning": "Identifiants stockés sans chiffrement en mode Simple",
     "dropbox": "Dropbox",
+    "dropboxAccount": {
+      "title": "Autre compte Dropbox",
+      "owner": "Le journal de cet appareil appartient au compte Dropbox {{owner}}.",
+      "unknown": "Impossible de savoir à quel compte Dropbox appartient le journal de cet appareil.",
+      "selected": "Compte sélectionné : {{account}}",
+      "switchLabel": "Changer de compte",
+      "switchHint": "Le compte sélectionné aura son propre journal sur cet appareil ; le journal actuel est conservé à part.",
+      "moveLabel": "Déplacer le journal",
+      "moveHint": "Les entrées de cet appareil seront synchronisées avec le compte sélectionné. Les fichiers déjà présents sur Dropbox restent dans le compte d'origine.",
+      "reconnect": "Une fois l'application rechargée, vous devrez peut-être reconnecter Dropbox pour terminer."
+    },
     "dropboxDesc": "Synchronisez vos entrées de journal chiffrées avec Dropbox.",
     "connectDropbox": "Connecter Dropbox",
     "dropboxConnected": "Connecté à Dropbox",

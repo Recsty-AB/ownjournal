@@ -936,6 +936,17 @@
     "googleDevInstructions": "Konfigurasikan VITE_GOOGLE_CLIENT_ID di file .env",
     "googleSimpleModeWarning": "Kredensial disimpan tanpa enkripsi dalam mode sederhana",
     "dropbox": "Dropbox",
+    "dropboxAccount": {
+      "title": "Akun Dropbox berbeda",
+      "owner": "Jurnal di perangkat ini milik akun Dropbox {{owner}}.",
+      "unknown": "Akun Dropbox pemilik jurnal di perangkat ini tidak bisa dipastikan.",
+      "selected": "Akun Dropbox yang baru kamu pilih: {{account}}.",
+      "switchLabel": "Beralih akun",
+      "switchHint": "Akun yang dipilih mendapat jurnal sendiri di perangkat ini. Jurnalmu yang sekarang tetap terpisah.",
+      "moveLabel": "Pindahkan jurnal",
+      "moveHint": "Catatan di perangkat ini akan disinkronkan dengan akun yang dipilih. File lama di Dropbox tetap ada di akun asalnya.",
+      "reconnect": "Setelah aplikasi dimuat ulang, kamu mungkin perlu menghubungkan kembali Dropbox agar prosesnya selesai."
+    },
     "dropboxDesc": "Sinkronkan catatan jurnal terenkripsi dengan Dropbox.",
     "connectDropbox": "Hubungkan Dropbox",
     "dropboxConnected": "Terhubung ke Dropbox",

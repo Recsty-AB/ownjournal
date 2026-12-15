@@ -273,8 +273,12 @@ function getRetryAfterMs(error: any): number | null {
 // Write operations (upload/delete) get more retries than read operations
 const cloudStorageWithRetry = {
   async uploadToAll(filePath: string, content: string): Promise<void> {
+    const original = cloudStorageService.getPrimaryProvider();
     return retryWithBackoff(
-      () => cloudStorageService.uploadToAll(filePath, content),
+      () => {
+        if (original !== cloudStorageService.getPrimaryProvider()) throw new Error('Upload destination changed');
+        return cloudStorageService.uploadToAll(filePath, content);
+      },
       `Upload ${filePath}`,
       3 // Fewer retries so failures surface faster
     );

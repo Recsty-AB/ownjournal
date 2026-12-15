@@ -996,6 +996,17 @@
     "googleDevInstructions": "Skonfiguruj VITE_GOOGLE_CLIENT_ID w pliku .env",
     "googleSimpleModeWarning": "Poświadczenia przechowywane bez szyfrowania w trybie prostym",
     "dropbox": "Dropbox",
+    "dropboxAccount": {
+      "title": "Inne konto Dropbox",
+      "owner": "Dziennik na tym urządzeniu należy do konta Dropbox {{owner}}.",
+      "unknown": "Nie można ustalić, do którego konta Dropbox należy dziennik na tym urządzeniu.",
+      "selected": "Wybrane konto Dropbox: {{account}}.",
+      "switchLabel": "Przełącz konto",
+      "switchHint": "Wybrane konto będzie miało na tym urządzeniu własny dziennik, oddzielny od obecnego.",
+      "moveLabel": "Przenieś dziennik",
+      "moveHint": "Wpisy z tego urządzenia będą synchronizowane z wybranym kontem. Pliki, które już są w Dropbox, pozostaną na poprzednim koncie.",
+      "reconnect": "Po przeładowaniu aplikacji być może trzeba będzie jeszcze raz połączyć Dropbox, aby dokończyć zmianę konta."
+    },
     "dropboxDesc": "Synchronizuj zaszyfrowane wpisy dziennika z Dropbox.",
     "connectDropbox": "Połącz Dropbox",
     "dropboxConnected": "Połączono z Dropbox",

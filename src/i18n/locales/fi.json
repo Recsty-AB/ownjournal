@@ -956,6 +956,17 @@
     "googleDevInstructions": "Määritä VITE_GOOGLE_CLIENT_ID .env-tiedostossa",
     "googleSimpleModeWarning": "Tunnistetiedot tallennettu salaamattomina yksinkertaisessa tilassa",
     "dropbox": "Dropbox",
+    "dropboxAccount": {
+      "title": "Valitsit eri Dropbox-tilin",
+      "owner": "Päiväkirjasi kuuluu Dropbox-tilille {{owner}}.",
+      "unknown": "Päiväkirjasi aiempaa Dropbox-tiliä ei voitu tunnistaa.",
+      "selected": "Valitsemasi tili on {{account}}.",
+      "switchLabel": "Vaihda tiliä",
+      "switchHint": "Valitulle tilille tulee tällä laitteella oma päiväkirja. Nykyinen päiväkirjasi säilyy erillisenä.",
+      "moveLabel": "Siirrä päiväkirja",
+      "moveHint": "Tällä laitteella olevat merkinnät synkronoidaan valitun tilin kanssa. Vanhat Dropbox-tiedostot jäävät alkuperäiselle tilille.",
+      "reconnect": "Kun sovellus on latautunut uudelleen, joudut ehkä vielä yhdistämään Dropboxiin, jotta valinta tulee voimaan."
+    },
     "dropboxDesc": "Synkronoi salatut päiväkirjamerkinnät Dropboxiin.",
     "connectDropbox": "Yhdistä Dropboxiin",
     "dropboxConnected": "Yhdistetty Dropboxiin",

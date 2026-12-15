@@ -936,6 +936,17 @@
     "googleDevInstructions": "在 .env 檔案中設定 VITE_GOOGLE_CLIENT_ID",
     "googleSimpleModeWarning": "簡單模式下憑證未加密儲存",
     "dropbox": "Dropbox",
+    "dropboxAccount": {
+      "title": "Dropbox 帳戶不一致",
+      "owner": "此裝置上的日記屬於 Dropbox 帳戶 {{owner}}。",
+      "unknown": "無法確認此裝置上的日記屬於哪個 Dropbox 帳戶。",
+      "selected": "您這次選擇的是 Dropbox 帳戶 {{account}}。",
+      "switchLabel": "切換帳戶",
+      "switchHint": "在此裝置上改用所選帳戶的日記，目前的日記會分開保留。",
+      "moveLabel": "移轉日記",
+      "moveHint": "此裝置上的條目會改與所選帳戶同步，原帳戶中的 Dropbox 檔案則留在原處。",
+      "reconnect": "應用程式重新載入後，您可能需要重新連線 Dropbox 才能完成。"
+    },
     "dropboxDesc": "將您的加密日記條目與 Dropbox 同步。",
     "connectDropbox": "連接 Dropbox",
     "dropboxConnected": "已連線至 Dropbox",

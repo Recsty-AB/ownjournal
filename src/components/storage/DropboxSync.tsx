@@ -1,4 +1,8 @@
 import { useState, useEffect, useRef } from "react";
+import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogCancel } from '@/components/ui/alert-dialog';
+import { DropboxAccountChange } from '@/services/dropboxJournal';
+import { dropboxSession } from '@/utils/dropboxAccount';
+import { getPlatformInfo } from '@/utils/platformDetection';
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -6,9 +10,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { CheckCircle, ExternalLink, AlertCircle, Star } from "lucide-react";
 import { DropboxIcon } from "./ProviderIcons";
 import { useToast } from "@/hooks/use-toast";
-import { CloudCredentialStorage, type DropboxCredentials } from "@/utils/cloudCredentialStorage";
+import { CloudCredentialStorage } from "@/utils/cloudCredentialStorage";
 import { SimpleModeCredentialStorage } from "@/utils/simpleModeCredentialStorage";
-import { DropboxService } from "@/services/dropboxService";
+import { DropboxService, restoreDropbox } from "@/services/dropboxService";
 import { connectionStateManager } from "@/services/connectionStateManager";
 import { storageServiceV2 } from "@/services/storageServiceV2";
 import { cloudStorageService } from "@/services/cloudStorageService";
@@ -20,6 +24,7 @@ import {
   storePKCEVerifier,
   retrievePKCEVerifier,
   validateTokenResponse,
+  type TokenResponse,
   cleanOAuthUrl,
   checkOAuthRateLimit,
   getOAuthRedirectUri,
@@ -44,7 +49,7 @@ export const DropboxSync = ({ onConfigChange, masterKey, onRequirePassword, isPr
     return connectionStateManager.isConnected('Dropbox');
   });
   const [isConnecting, setIsConnecting] = useState(false);
-  const [service] = useState(() => new DropboxService());
+  const [accountChange, setAccountChange] = useState<DropboxAccountChange | null>(null);
   const [needsRefresh, setNeedsRefresh] = useState(false);
   const [isPrimaryLocal, setIsPrimaryLocal] = useState(false);
   const [pendingConnection, setPendingConnection] = useState(false);
@@ -57,6 +62,7 @@ export const DropboxSync = ({ onConfigChange, masterKey, onRequirePassword, isPr
 
   // Track if credentials have been loaded to prevent duplicate calls
   const credentialsLoadedRef = useRef(false);
+  const deferred = useRef<DropboxService | null>(null);
   
   // Track OAuth call count for debugging
   const oauthCallCountRef = useRef(0);
@@ -168,6 +174,15 @@ export const DropboxSync = ({ onConfigChange, masterKey, onRequirePassword, isPr
       
       // CRITICAL: Check ConnectionStateManager first - it's the single source of truth
       if (connectionStateManager.isConnected('Dropbox')) {
+        if (masterKey && deferred.current) {
+          const service = deferred.current;
+          deferred.current = null;
+          try {
+            await service.persist(masterKey);
+          } catch {
+            toast({ title: t('storage.connectionFailed'), variant: 'destructive' });
+          }
+        }
         if (import.meta.env.DEV) console.log('🔗 [Dropbox] Already connected via ConnectionStateManager, skipping credential load');
         setIsConnected(true);
         credentialsLoadedRef.current = true;
@@ -188,65 +203,19 @@ export const DropboxSync = ({ onConfigChange, masterKey, onRequirePassword, isPr
         return;
       }
       
-      let creds: DropboxCredentials | null = null;
-      
-      // Try E2E mode first if masterKey available
-      if (masterKey && isE2EEnabled()) {
-        creds = await CloudCredentialStorage.loadCredentials<DropboxCredentials>(
-          'dropbox',
-          masterKey
-        );
-      }
-      
-      // If no E2E creds and in Simple Mode, try Simple Mode storage
-      if (!creds && !isE2EEnabled()) {
-        creds = SimpleModeCredentialStorage.loadDropboxCredentials();
-      }
-      
-      if (creds) {
-        // Check if token expires soon
-        const expiresIn = creds.expiresAt - Date.now();
-        if (expiresIn < 5 * 60 * 1000) {
-          setNeedsRefresh(true);
-        }
-        
-        try {
-          await service.connect(creds, masterKey);
-          
-          // CRITICAL: Validate connection actually works
-          const isValid = await service.validateConnection();
-          if (!isValid) {
-            console.log('🔴 [Dropbox] Credentials invalid on load - auto-disconnecting');
-            // Credentials are invalid, clear them
-            CloudCredentialStorage.forceRemoveCredentials('dropbox');
-            SimpleModeCredentialStorage.clearDropboxCredentials();
-            setIsConnected(false);
-            setNeedsRefresh(false);
-            onConfigChange?.(false);
-            return;
-          }
-          
-          console.log('✅ [Dropbox] Connected successfully from stored credentials');
-          credentialsLoadedRef.current = true;
-          
-          // CRITICAL: Register with ConnectionStateManager
-          connectionStateManager.registerProvider('Dropbox', service);
-          storageServiceV2.enableSync();
-          
-          setIsConnected(true);
-          setNeedsRefresh(false);
-          onConfigChange?.(true);
-        } catch (error) {
-          console.error('🔴 [Dropbox] Connection failed on load:', error);
-          // Connection failed - credentials are likely invalid
-          if (error instanceof Error && error.message.includes('INVALID_CREDENTIALS')) {
-            CloudCredentialStorage.forceRemoveCredentials('dropbox');
-            SimpleModeCredentialStorage.clearDropboxCredentials();
-          }
-          setIsConnected(false);
-          setNeedsRefresh(false);
-          onConfigChange?.(false);
-        }
+      try {
+        const service = await restoreDropbox(masterKey);
+        if (!service) return;
+        if (connectionStateManager.isConnected('Dropbox')) return;
+        connectionStateManager.registerProvider('Dropbox', service);
+        storageServiceV2.enableSync();
+        credentialsLoadedRef.current = true;
+        setIsConnected(true);
+        setNeedsRefresh(false);
+        onConfigChange?.(true);
+      } catch (error) {
+        if (error instanceof DropboxAccountChange) setAccountChange(error);
+        // Keep the existing binding and credentials on transient failures.
       }
     };
 
@@ -498,7 +467,6 @@ export const DropboxSync = ({ onConfigChange, masterKey, onRequirePassword, isPr
         }
         console.log('🧹 [Dropbox] Cleaning OAuth URL immediately');
         cleanOAuthUrl();
-        console.log('🔴 [Dropbox] OAuth error:', error, errorDescription);
         const safeMessage = errorDescription?.includes('access_denied') 
           ? t('providers.oauth.accessDenied')
           : t('providers.oauth.authFailed');
@@ -589,7 +557,7 @@ export const DropboxSync = ({ onConfigChange, masterKey, onRequirePassword, isPr
             markOAuthCodeProcessed(code);
             setIsConnecting(true);
             try {
-              await exchangeCodeForTokens(code, state);
+              await exchangeCodeForTokens(code, state, existingKey);
             } catch (error) {
               console.error('🔴 [Dropbox] Token exchange failed:', error);
               if (!isSigningOut()) {
@@ -653,327 +621,109 @@ export const DropboxSync = ({ onConfigChange, masterKey, onRequirePassword, isPr
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [masterKey, pendingOAuthParams]);
 
-  // keyOverride allows passing the master key explicitly when the prop hasn't updated yet
-  const exchangeCodeForTokens = async (code: string, state: string, keyOverride?: CryptoKey | null): Promise<void> => {
-    const clientId = oauthConfig.dropbox.clientId;
-
-    if (!isDropboxConfigured()) {
-      throw new Error('Dropbox OAuth not configured - missing client ID');
-    }
-
-    // Retrieve and validate PKCE verifier + state
-    const codeVerifier = retrievePKCEVerifier('dropbox', state);
-    if (!codeVerifier) {
-      throw new Error('PKCE verification failed - invalid or missing code verifier');
-    }
-
-    const redirectUri = getOAuthRedirectUri('dropbox');
-    console.log('🔐 [Dropbox] Token exchange redirect URI:', redirectUri);
-    const response = await fetch('https://api.dropboxapi.com/oauth2/token', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        code,
-        client_id: clientId,
-        redirect_uri: redirectUri,
-        grant_type: 'authorization_code',
-        code_verifier: codeVerifier, // PKCE verification
-      }),
-    });
-
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      throw new Error(
-        `OAuth token exchange failed: ${errorData.error_description || errorData.error || response.statusText}`
-      );
-    }
-
-    const data = await response.json();
-    
-    // Validate token response structure
-    const validatedTokens = validateTokenResponse(data);
-    
-    const creds: DropboxCredentials = {
-      provider: 'dropbox',
-      accessToken: validatedTokens.access_token,
-      refreshToken: validatedTokens.refresh_token,
-      expiresAt: Date.now() + (validatedTokens.expires_in * 1000),
-    };
-
-    // CRITICAL FIX: Use keyOverride if provided, otherwise fall back to masterKey prop
-    // This ensures E2E credentials are saved correctly when called from encryption-initialized handler
-    const effectiveKey = keyOverride ?? masterKey;
-    
-    // Save credentials based on encryption mode
-    if (isE2EEnabled() && effectiveKey) {
-      console.log('🔐 [Dropbox] Saving credentials with E2E encryption');
-      await CloudCredentialStorage.saveCredentials(creds, effectiveKey);
-    } else {
-      console.log('📦 [Dropbox] Saving credentials in Simple mode');
-      SimpleModeCredentialStorage.saveDropboxCredentials(creds);
-    }
-    
-    await service.connect(creds, effectiveKey);
-    
-    // CRITICAL: Register with ConnectionStateManager - single source of truth
-    console.log('✅ [Dropbox] Service connected, now registering with manager...');
-    connectionStateManager.registerProvider('Dropbox', service);
-    storageServiceV2.enableSync();
-    console.log('✅ [Dropbox] Registered with ConnectionStateManager');
-    
-    // Clear onboarding flags since we're now connected
-    sessionStorage.removeItem('onboarding-in-progress');
-    sessionStorage.removeItem('onboarding-provider');
-    sessionStorage.removeItem('onboarding-encryption-mode');
-    sessionStorage.removeItem('onboarding-pending-oauth');
-    sessionStorage.removeItem('pending-oauth-provider');
-    
-    setIsConnected(true);
-    // CRITICAL: Pass true for isOAuthComplete to signal this is a fresh OAuth connection
-    onConfigChange?.(true, true);
-    console.log('✅ [Dropbox] Connection state updated and parent notified (OAuth complete)');
-    
-    // CRITICAL: Dispatch onboarding-oauth-complete event for SyncCheckStep
-    // This notifies the onboarding wizard that OAuth flow completed successfully
-    const wasOnboardingOAuth = sessionStorage.getItem('onboarding-oauth-in-progress');
-    if (wasOnboardingOAuth) {
-      console.log('📣 [Dropbox] Dispatching onboarding-oauth-complete event');
-      window.dispatchEvent(new CustomEvent('onboarding-oauth-complete'));
-      sessionStorage.removeItem('onboarding-oauth-in-progress');
-    }
-    
-    // NOTE: StorageSettings.createConfigChangeHandler handles sync via onCloudProviderConnected
-    // We don't call it here to avoid duplicate sync calls - parent handles it via onConfigChange
-
-    // CRITICAL: Dispatch trigger-sync to download entries immediately after OAuth connection
-    // This ensures encrypted entries are detected and the notification is shown
-    console.log('📥 [Dropbox] Dispatching trigger-sync to reload entries');
-    queueMicrotask(() => { window.dispatchEvent(new CustomEvent('trigger-sync')); });
-
-    // Check if this is the primary provider to show appropriate message
-    const isPrimary = connectionStateManager.isPrimaryProvider('Dropbox');
-
-    // Show neutral connection message - sync is handled by StorageSettings
-    toast({
-      title: t('storage.dropboxConnected'),
-      description: isPrimary 
-        ? t('storage.readyForSync')
-        : t('storage.connectedAsBackup')
-    });
-  };
-
-  /**
-   * Exchange OAuth code for tokens with DEFERRED credential saving
-   * Used when encryption-pending-oauth fires - we don't have the master key yet
-   * The flow is:
-   * 1. Exchange OAuth code for tokens
-   * 2. Connect service to Dropbox (only needs access token)
-   * 3. Call onCloudProviderConnected() which derives the master key
-   * 4. Save encrypted credentials with the now-available key
-   */
-  const exchangeCodeForTokensWithDeferredCredentials = async (code: string, state: string): Promise<void> => {
-    const clientId = oauthConfig.dropbox.clientId;
-
-    if (!isDropboxConfigured()) {
-      throw new Error('Dropbox OAuth not configured - missing client ID');
-    }
-
-    // Retrieve and validate PKCE verifier + state
-    const codeVerifier = retrievePKCEVerifier('dropbox', state);
-    if (!codeVerifier) {
-      throw new Error('PKCE verification failed - invalid or missing code verifier');
-    }
-
-    const redirectUri = getOAuthRedirectUri('dropbox');
-    console.log('🔐 [Dropbox] (Deferred) Token exchange redirect URI:', redirectUri);
-    
-    const response = await fetch('https://api.dropboxapi.com/oauth2/token', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        code,
-        client_id: clientId,
-        redirect_uri: redirectUri,
-        grant_type: 'authorization_code',
-        code_verifier: codeVerifier,
-      }),
-    });
-
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      throw new Error(
-        `OAuth token exchange failed: ${errorData.error_description || errorData.error || response.statusText}`
-      );
-    }
-
-    const data = await response.json();
-    const validatedTokens = validateTokenResponse(data);
-    
-    const creds: DropboxCredentials = {
-      provider: 'dropbox',
-      accessToken: validatedTokens.access_token,
-      refreshToken: validatedTokens.refresh_token,
-      expiresAt: Date.now() + (validatedTokens.expires_in * 1000),
-    };
-
-    console.log('🔐 [Dropbox] (Deferred) Connecting service WITHOUT master key...');
-    
-    // Connect service - this only needs the access token, not the master key
-    await service.connect(creds, null);
-    
-    // Register with ConnectionStateManager BEFORE calling onCloudProviderConnected
-    // This ensures the provider is available for cloud key operations
-    console.log('✅ [Dropbox] (Deferred) Service connected, registering with manager...');
-    connectionStateManager.registerProvider('Dropbox', service);
-    storageServiceV2.enableSync();
-    
-    // NOW call onCloudProviderConnected - this will:
-    // 1. Use pendingE2EPassword from storageServiceV2, OR retrieve from persistent storage
-    // 2. Load/create cloud encryption key
-    // 3. Derive master key using cloud salt
-    // 4. Dispatch encryption-initialized with hasMasterKey: true
-    console.log('🔑 [Dropbox] (Deferred) Calling onCloudProviderConnected to derive master key...');
-    
-    // CRITICAL FIX: Retrieve password from persistent storage if not in-memory
-    // After page reload, pendingE2EPassword is lost but storePassword() persists
-    const { retrievePassword } = await import('@/utils/passwordStorage');
-    const storedPassword = await retrievePassword();
-    if (import.meta.env.DEV) console.log('🔐 [Dropbox] (Deferred) Retrieved stored password:', storedPassword ? 'yes' : 'no');
-    
-    const result = await storageServiceV2.onCloudProviderConnected(storedPassword);
-    
-    if (result.requiresPassword) {
-      console.log('🔐 [Dropbox] (Deferred) Still needs password:', result.reason);
-      onRequirePassword?.();
+  const completeAuthorization = async (
+    tokens: TokenResponse, key: CryptoKey | null, session: ReturnType<typeof dropboxSession>,
+  ) => {
+    const service = new DropboxService();
+    try {
+      await service.connect({
+        provider: 'dropbox',
+        accountId: tokens.account_id,
+        accessToken: tokens.access_token,
+        refreshToken: tokens.refresh_token,
+        expiresAt: Date.now() + tokens.expires_in * 1000,
+      }, key, false, session);
+    } catch (error) {
+      if (!(error instanceof DropboxAccountChange)) throw error;
+      setAccountChange(error);
       return;
     }
-    
-    // NOW get the master key that was just derived
-    const derivedKey = storageServiceV2.getMasterKey();
-    if (derivedKey) {
-      console.log('🔐 [Dropbox] (Deferred) Master key derived, saving encrypted credentials...');
-      await CloudCredentialStorage.saveCredentials(creds, derivedKey);
-    } else {
-      console.warn('⚠️ [Dropbox] (Deferred) No master key after onCloudProviderConnected - credentials not encrypted');
+    connectionStateManager.registerProvider('Dropbox', service);
+    storageServiceV2.enableSync();
+
+    if (isE2EEnabled() && !key) {
+      // Deferred onboarding needs read access to the verified account's key.
+      const { retrievePassword } = await import('@/utils/passwordStorage');
+      const result = await storageServiceV2.onCloudProviderConnected(await retrievePassword());
+      if (result.requiresPassword) {
+        deferred.current = service;
+        onRequirePassword?.();
+        return;
+      }
+      await service.persist(storageServiceV2.getMasterKey());
     }
-    
-    // CRITICAL: Check onboarding flag BEFORE clearing any session storage
-    const wasOnboardingOAuth = sessionStorage.getItem('onboarding-oauth-in-progress');
-    if (import.meta.env.DEV) console.log('🔍 [Dropbox] (Deferred) onboarding-oauth-in-progress flag:', wasOnboardingOAuth);
-    
-    // Clear onboarding flags since we're now connected
-    sessionStorage.removeItem('onboarding-in-progress');
-    sessionStorage.removeItem('onboarding-provider');
-    sessionStorage.removeItem('onboarding-encryption-mode');
-    sessionStorage.removeItem('onboarding-pending-oauth');
-    sessionStorage.removeItem('pending-oauth-provider');
-    
-    // Dispatch onboarding-oauth-complete AFTER checking flag but BEFORE clearing it
-    if (wasOnboardingOAuth) {
-      console.log('📣 [Dropbox] (Deferred) Dispatching onboarding-oauth-complete event');
+    service.assertCurrentAccount();
+    for (const flag of ['onboarding-in-progress', 'onboarding-provider', 'onboarding-encryption-mode',
+      'onboarding-pending-oauth', 'pending-oauth-provider']) sessionStorage.removeItem(flag);
+    setIsConnected(true);
+    credentialsLoadedRef.current = true;
+    onConfigChange?.(true, true);
+    if (sessionStorage.getItem('onboarding-oauth-in-progress')) {
       window.dispatchEvent(new CustomEvent('onboarding-oauth-complete'));
       sessionStorage.removeItem('onboarding-oauth-in-progress');
     }
-    
-    setIsConnected(true);
-    onConfigChange?.(true, true);
-    console.log('✅ [Dropbox] (Deferred) Connection complete with E2E encryption');
-
-    // CRITICAL: Dispatch trigger-sync to download entries immediately after OAuth connection
-    // This ensures encrypted entries are detected and the notification is shown
-    console.log('📥 [Dropbox] (Deferred) Dispatching trigger-sync to reload entries');
-    queueMicrotask(() => { window.dispatchEvent(new CustomEvent('trigger-sync')); });
-
-    const isPrimary = connectionStateManager.isPrimaryProvider('Dropbox');
+    queueMicrotask(() => window.dispatchEvent(new CustomEvent('trigger-sync')));
     toast({
       title: t('storage.dropboxConnected'),
-      description: isPrimary 
-        ? t('storage.readyForSync')
-        : t('storage.connectedAsBackup')
+      description: connectionStateManager.isPrimaryProvider('Dropbox')
+        ? t('storage.readyForSync') : t('storage.connectedAsBackup'),
     });
   };
 
-  // Native OAuth handler for Capacitor platforms (Android/iOS)
+  const exchangeCodeForTokens = async (code: string, state: string, key = masterKey) => {
+    const session = dropboxSession();
+    const verifier = retrievePKCEVerifier('dropbox', state);
+    if (!verifier || !isDropboxConfigured()) throw new Error('Dropbox authorization expired');
+    const response = await fetch('https://api.dropboxapi.com/oauth2/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        code,
+        client_id: oauthConfig.dropbox.clientId,
+        redirect_uri: getOAuthRedirectUri('dropbox'),
+        grant_type: 'authorization_code',
+        code_verifier: verifier,
+      }),
+    });
+    if (!response.ok) throw new Error('Dropbox authorization failed');
+    await completeAuthorization(validateTokenResponse(await response.json()), key, session);
+  };
+
+  const exchangeCodeForTokensWithDeferredCredentials = (code: string, state: string) =>
+    exchangeCodeForTokens(code, state, null);
+
   const handleNativeOAuth = async (clientId: string) => {
     setIsConnecting(true);
-    
     try {
+      const session = dropboxSession();
       const { AuthService } = await import('@/services/authService');
-      const authService = AuthService.getInstance();
-      
-      const redirectUri = getOAuthRedirectUri('dropbox');
-      console.log('📱 [Dropbox] Native OAuth with redirect URI:', redirectUri);
-      
-      const result = await authService.authenticate({
+      const result = await AuthService.getInstance().authenticate({
         provider: 'dropbox',
         clientId,
         authUrl: 'https://www.dropbox.com/oauth2/authorize',
         tokenUrl: 'https://api.dropboxapi.com/oauth2/token',
-        scopes: [], // Dropbox doesn't use scope parameter in the same way
-        redirectUri,
+        scopes: [],
+        redirectUri: getOAuthRedirectUri('dropbox'),
       });
-      
-      if (result.success && result.tokens) {
-        // Save credentials and connect
-        const credentials: DropboxCredentials = {
-          provider: 'dropbox',
-          accessToken: result.tokens.access_token,
-          refreshToken: result.tokens.refresh_token || '',
-          expiresAt: Date.now() + (result.tokens.expires_in || 14400) * 1000,
-        };
-        
-        const currentMode = getEncryptionMode();
-        const keyToUse = currentMode === 'e2e' ? (masterKey || storageServiceV2.getMasterKey()) : null;
-        
-        // Save credentials
-        if (keyToUse && currentMode === 'e2e') {
-          await CloudCredentialStorage.saveCredentials(credentials, keyToUse);
-        } else if (currentMode === 'simple') {
-          SimpleModeCredentialStorage.saveDropboxCredentials(credentials);
-        }
-        
-        // Connect the service
-        await service.connect(credentials, keyToUse);
-        
-        // Register with ConnectionStateManager
-        connectionStateManager.registerProvider('Dropbox', service);
-        storageServiceV2.enableSync();
-        
-        setIsConnected(true);
-        credentialsLoadedRef.current = true;
-        onConfigChange?.(true, true);
-        
-        // Trigger cloud provider connected event for encryption key derivation
-        await storageServiceV2.onCloudProviderConnected();
-        
-        // Force entry reload in Index.tsx after native OAuth connection
-        console.log('📥 [Dropbox] Dispatching trigger-sync to reload entries');
-        queueMicrotask(() => { window.dispatchEvent(new CustomEvent('trigger-sync')); });
-        
-        // Show success toast
-        const isPrimary = connectionStateManager.isPrimaryProvider('Dropbox');
-        toast({
-          title: t('storage.dropboxConnected'),
-          description: isPrimary 
-            ? t('storage.readyForSync')
-            : t('storage.connectedAsBackup')
-        });
-      } else {
-        throw new Error(result.error || 'Native OAuth failed');
-      }
-    } catch (error) {
-      console.error('📱 [Dropbox] Native OAuth failed:', error);
+      if (!result.success || !result.tokens) throw new Error('Dropbox authorization failed');
+      await completeAuthorization(result.tokens, masterKey ?? storageServiceV2.getMasterKey(), session);
+    } catch {
       if (!isSigningOut()) {
-        toast({
-          title: t('storage.connectionFailed'),
-          description: error instanceof Error ? error.message : t('storage.dropboxAuthFailed'),
-          variant: "destructive",
-        });
+        toast({ title: t('storage.connectionFailed'), description: t('storage.dropboxAuthFailed'), variant: 'destructive' });
       }
     } finally {
       setIsConnecting(false);
     }
   };
+
+  useEffect(() => {
+    if (sessionStorage.getItem('start-native-dropbox')) {
+      sessionStorage.removeItem('start-native-dropbox');
+      void handleNativeOAuth(oauthConfig.dropbox.clientId);
+    }
+    // Consume this one-shot marker only on mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleConnect = async () => {
     const clientId = oauthConfig.dropbox.clientId;
@@ -1005,21 +755,17 @@ export const DropboxSync = ({ onConfigChange, masterKey, onRequirePassword, isPr
     }
 
     // SECURITY: Rate limit OAuth attempts
+    if (!getPlatformInfo().isWeb) {
+      await handleNativeOAuth(clientId);
+      return;
+    }
+
     if (!checkOAuthRateLimit('dropbox')) {
       toast({
         title: t('storage.tooManyAttempts'),
         description: t('storage.waitBeforeRetry'),
         variant: "destructive",
       });
-      return;
-    }
-
-    // Check if running on Capacitor native platform (Android/iOS)
-    const isNativePlatform = !!(window as any).Capacitor?.isNativePlatform?.();
-    
-    if (isNativePlatform) {
-      console.log('📱 [Dropbox] Using native OAuth flow via authService');
-      await handleNativeOAuth(clientId);
       return;
     }
 
@@ -1077,12 +823,14 @@ export const DropboxSync = ({ onConfigChange, masterKey, onRequirePassword, isPr
     // This prevents auto-sync from re-uploading entries during disconnect
     storageServiceV2.disableSync();
     
-    // CRITICAL STEP 2: Clear pending operations to prevent stale uploads on reconnect
-    await storageServiceV2.clearLocalSyncState();
-    
-    // STEP 3: Unregister from ConnectionStateManager FIRST (this also disables auto-reconnect)
+    // Invalidate in-flight refreshes before any await. The registered service
+    // may have been created by startup restore, outside this component.
+    deferred.current = null;
+    const service = connectionStateManager.getProvider('Dropbox');
+    const revoked = service?.disconnect?.();
     connectionStateManager.unregisterProvider('Dropbox');
-    
+    await revoked;
+
     // STEP 4: Check remaining providers AFTER unregistering to get accurate count
     const remainingProviders = connectionStateManager.getConnectedProviderNames();
     
@@ -1100,31 +848,6 @@ export const DropboxSync = ({ onConfigChange, masterKey, onRequirePassword, isPr
     setNeedsRefresh(false);
     credentialsLoadedRef.current = false;
     onConfigChange?.(false);
-    
-    // STEP 6: Clear credentials from BOTH storage systems using force methods
-    CloudCredentialStorage.forceRemoveCredentials('dropbox');    // E2E mode - force remove
-    SimpleModeCredentialStorage.clearDropboxCredentials();       // Simple mode
-    
-    // Verify credentials are actually cleared
-    if (import.meta.env.DEV) {
-      const e2eStillExists = CloudCredentialStorage.hasCredentials('dropbox');
-      const simpleStillExists = SimpleModeCredentialStorage.hasDropboxCredentials();
-      if (e2eStillExists || simpleStillExists) {
-        console.error('❌ CRITICAL: Failed to clear credentials!', { e2eStillExists, simpleStillExists });
-      } else {
-        console.log('✅ Credentials successfully cleared from both storage systems');
-      }
-    }
-    
-    // STEP 7: PRIVACY: Revoke tokens on provider's side (best effort, non-blocking)
-    try {
-      await service.disconnect();
-    } catch (error) {
-      // Disconnect API call failed, but credentials are already cleared
-      if (import.meta.env.DEV) {
-        console.warn('Dropbox disconnect API call failed (credentials already cleared):', error);
-      }
-    }
     
     // STEP 8: Re-enable sync ONLY if another provider is still connected
     // Note: remainingProviders already computed after unregister above
@@ -1145,8 +868,46 @@ export const DropboxSync = ({ onConfigChange, masterKey, onRequirePassword, isPr
     });
   };
 
-  // ConnectionStateManager now handles window bindings, but we keep this for migration compatibility
-  // The manager handles registration/unregistration automatically
+  if (accountChange) {
+    const choose = async (choice: 'switch' | 'move') => {
+      setIsConnecting(true);
+      try {
+        await accountChange.select(choice);
+        sessionStorage.removeItem('onboarding-pending-oauth');
+        sessionStorage.removeItem('onboarding-oauth-in-progress');
+        sessionStorage.removeItem('pending-oauth-provider');
+        sessionStorage.setItem('settings-dialog-open', 'true');
+        window.location.reload();
+      } catch {
+        toast({ title: t('storage.connectionFailed'), description: t('storage.dropboxConnectionFailed'), variant: 'destructive' });
+        setIsConnecting(false);
+      }
+    };
+    return (
+      <AlertDialog open onOpenChange={open => { if (!open && !isConnecting) setAccountChange(null); }}>
+        <AlertDialogContent className="max-h-[90dvh] overflow-y-auto">
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t('storage.dropboxAccount.title')}</AlertDialogTitle>
+            <AlertDialogDescription className="[overflow-wrap:anywhere]">
+              {accountChange.owner
+                ? t('storage.dropboxAccount.owner', { owner: accountChange.owner })
+                : t('storage.dropboxAccount.unknown')}
+              <br />{t('storage.dropboxAccount.selected', { account: accountChange.selected })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {(['switch', 'move'] as const).map(action => (action === 'switch' || accountChange.canMove) && (
+            <Button key={action} variant="outline" className="h-auto flex-col items-start whitespace-normal py-3 text-left"
+              disabled={isConnecting} onClick={() => choose(action)}>
+              <span>{t(`storage.dropboxAccount.${action}Label`)}</span>
+              <span className="font-normal text-muted-foreground">{t(`storage.dropboxAccount.${action}Hint`)}</span>
+            </Button>
+          ))}
+          <p className="text-sm text-muted-foreground">{t('storage.dropboxAccount.reconnect')}</p>
+          <AlertDialogCancel disabled={isConnecting}>{t('common.cancel')}</AlertDialogCancel>
+        </AlertDialogContent>
+      </AlertDialog>
+    );
+  }
 
   if (!isConnected) {
     return (
