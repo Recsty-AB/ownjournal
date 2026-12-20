@@ -37,7 +37,9 @@ export async function verifyDropboxAccount(accessToken: string, expected?: strin
     method: 'POST',
     headers: { Authorization: `Bearer ${accessToken}` },
   });
-  if (!response.ok) throw new Error('Dropbox account verification failed');
+  if (!response.ok) {
+    throw Object.assign(new Error('Dropbox account verification failed'), { status: response.status });
+  }
   const { account_id: id, name, team } = await response.json();
   if (typeof id !== 'string' || !id.trim() || id.length > 128 || (expected !== undefined && expected !== id)) {
     throw new Error('Dropbox account verification failed');
