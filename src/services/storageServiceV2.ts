@@ -376,6 +376,12 @@ interface OperationLogEntry {
 interface OperationLogState {
   deleted: Set<string>; // Entry IDs that have been deleted
   lastOperation: Map<string, OperationLogEntry>; // Last operation per entry
+  complete: boolean; // Never remove a cloud file on the basis of a partial log.
+}
+
+function compareOperations(a: OperationLogEntry, b: OperationLogEntry): number {
+  const delta = Date.parse(a.timestamp) - Date.parse(b.timestamp);
+  return delta || a.id.localeCompare(b.id);
 }
 
 /**
@@ -2501,6 +2507,7 @@ class StorageServiceV2 {
       // 2. List all operation files and replay incremental ops
       const files = await cloudStorageWithRetry.listFiles('operations');
       const operations: OperationLogEntry[] = [];
+      let complete = true;
 
       if (files.length > 0) {
         // Download and parse all operations in parallel (batch of 50 at a time to avoid overwhelming the connection)
@@ -2545,6 +2552,7 @@ class StorageServiceV2 {
           );
           
           for (const result of batchResults) {
+            if (result.status !== 'fulfilled' || !result.value) complete = false;
             if (result.status === 'fulfilled' && result.value) {
               operations.push(result.value);
             } else if (result.status === 'rejected') {
@@ -2559,17 +2567,7 @@ class StorageServiceV2 {
         }
       }
 
-      // Merge local pending operations so offline deletes (and other ops) are included in state
-      const pending = await this.getPendingOperations();
-      operations.push(...pending);
-
-      // Sort by operation ID (which includes timestamp) for deterministic replay
-      operations.sort((a, b) => {
-        const timeA = new Date(a.timestamp).getTime();
-        const timeB = new Date(b.timestamp).getTime();
-        if (timeA !== timeB) return timeA - timeB;
-        return a.id.localeCompare(b.id);
-      });
+      operations.sort(compareOperations);
 
       // Replay operations into state (snapshot already initialized deleted set)
       const lastOperation = new Map<string, OperationLogEntry>();
@@ -2587,13 +2585,13 @@ class StorageServiceV2 {
         console.log(`📋 Replayed ${operations.length} operations: ${deleted.size} deleted entries${snapshot ? ' (incl. snapshot tombstones)' : ''}`);
       }
 
-      return { deleted, lastOperation };
+      return { deleted, lastOperation, complete };
     } catch (error) {
       if (getCloudErrorCode(error) === CloudErrorCode.NEXTCLOUD_ENCRYPTED_CONTENT) {
         throw error;
       }
       if (import.meta.env.DEV) console.warn('Failed to read operation files:', error);
-      return { deleted: new Set(), lastOperation: new Map() };
+      return { deleted: new Set(), lastOperation: new Map(), complete: false };
     }
   }
 
@@ -2659,7 +2657,9 @@ class StorageServiceV2 {
         console.log(`🗜️ Compacted operations: removed ${filesSuccessfullyRead.length} old files, snapshot has ${tombstoneIds.size} tombstones`);
       }
 
-      // 4. Orphan cleanup: best-effort delete entry files for tombstoned IDs
+      // Dropbox cleans up listed leftovers during sync, without enqueueing
+      // the entire historical snapshot ahead of interactive writes.
+      if (cloudStorageService.getPrimaryProvider()?.name === 'Dropbox') return;
       for (const id of tombstoneIds) {
         cloudStorageWithRetry.deleteFromAll(`entries/entry-${id}.json`).catch(() => {});
       }
@@ -2668,84 +2668,65 @@ class StorageServiceV2 {
     }
   }
 
-  /**
-   * Sync pending operations when coming back online
-   * Uploads all queued operations as individual files
-   * CRITICAL: Validates encryption state before uploading to prevent corrupted entries
-   */
-  private async syncPendingOperations(): Promise<void> {
+  // Replay the same pending batch that we upload, even if the cloud log
+  // was unavailable. A newer operation on another device still wins.
+  private async syncPendingOperations(state: OperationLogState): Promise<boolean> {
     const pending = await this.getPendingOperations();
-    if (pending.length === 0) return;
-
-    // CRITICAL: Don't upload pending ops if encryption state is invalid
-    // This prevents uploading entries encrypted with wrong/missing key
-    const e2eMode = isE2EEnabled();
-    if (e2eMode && !this.masterKey) {
-      if (import.meta.env.DEV) {
-        console.warn('⚠️ Skipping pending operations sync - no master key in E2E mode');
-      }
-      // Clear stale pending operations since they can't be properly encrypted
-      await this.clearPendingOperations();
-      return;
+    if (!pending.length) return true;
+    for (const op of pending) {
+      const previous = state.lastOperation.get(op.entryId);
+      if (previous && compareOperations(previous, op) > 0) continue;
+      state.lastOperation.set(op.entryId, op);
+      if (op.type === 'delete') state.deleted.add(op.entryId);
+      else state.deleted.delete(op.entryId);
     }
+    if ((isE2EEnabled() && !this.masterKey) || this.syncDisabled) return false;
 
-    // Also check if sync is disabled (disconnect in progress)
-    if (this.syncDisabled) {
-      if (import.meta.env.DEV) {
-        console.log('⏭️ Skipping pending operations sync - sync is disabled');
-      }
-      return;
+    const results = await Promise.allSettled(pending.map(op =>
+      cloudStorageWithRetry.uploadToAll(`operations/${op.id}.json`, JSON.stringify(op))
+    ));
+    const uploaded = new Set(pending.filter((_, i) => results[i].status === 'fulfilled').map(op => op.id));
+    if (uploaded.size) {
+      await this.updatePendingOperations(current => current.filter(op => !uploaded.has(op.id)));
     }
+    // A failed operation must not stop unrelated entries from reconciling.
+    return uploaded.size === pending.length;
+  }
 
-    if (import.meta.env.DEV) {
-      console.log(`📤 Syncing ${pending.length} pending operations...`);
-    }
-
-    // Keep the batch if a write fails. The same operation IDs are safe to
-    // upload again, but losing a pending delete can resurrect a leftover file.
-    const uploads = pending.map(op =>
-      cloudStorageWithRetry.uploadToAll(
-        `operations/${op.id}.json`,
-        JSON.stringify(op)
-      )
-    );
-
-    const failed = (await Promise.allSettled(uploads)).find(result => result.status === 'rejected');
-    if (failed) throw failed.reason;
-    await this.clearPendingOperations();
-    
-    if (import.meta.env.DEV) {
-      console.log(`✅ Synced ${pending.length} pending operations`);
+  // Read and write in one transaction so an append (including from another
+  // tab) cannot race removal of the acknowledged operation IDs.
+  private async updatePendingOperations(
+    update: (current: OperationLogEntry[]) => OperationLogEntry[],
+  ): Promise<void> {
+    const db = await openDB();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction('settings', 'readwrite');
+        tx.oncomplete = () => resolve();
+        tx.onabort = () => reject(tx.error ?? new Error('Pending operations update aborted'));
+        const settings = tx.objectStore('settings');
+        const request = settings.get('pendingOperations');
+        request.onsuccess = () => {
+          settings.put({ key: 'pendingOperations', value: update(request.result?.value ?? []) });
+        };
+      });
+    } finally {
+      db.close();
     }
   }
 
-  // Helper methods for pending operations (stored locally when offline)
-  // FIXED: Limit pending operations to prevent unbounded growth
   private async addPendingOperation(op: OperationLogEntry): Promise<void> {
-    const MAX_PENDING_OPS = 1000; // Prevent memory issues
-    const current = await this.getPendingOperations();
-    
-    // FIXED: Deduplicate by keeping the LAST (most recent) operation per entryId
-    const map = new Map<string, OperationLogEntry>();
-    for (const existing of current) {
-      map.set(existing.entryId, existing);
-    }
-    
-    // Add/update with new operation (overwrites older operation for same entryId)
-    map.set(op.entryId, op);
-    
-    // Limit size
-    const pending = Array.from(map.values());
-    if (pending.length > MAX_PENDING_OPS) {
-      if (import.meta.env.DEV) {
-        console.warn(`⚠️ Pending operations limit reached (${MAX_PENDING_OPS}), removing oldest`);
+    await this.updatePendingOperations(current => {
+      const latest = new Map(current.map(item => [item.entryId, item]));
+      latest.set(op.entryId, op);
+      const pending = Array.from(latest.values());
+      const MAX_PENDING_OPS = 1000;
+      if (pending.length > MAX_PENDING_OPS) {
+        pending.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+        pending.length = MAX_PENDING_OPS;
       }
-      // Sort by timestamp and keep most recent
-      pending.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
-      pending.length = MAX_PENDING_OPS;
-    }
-    
-    await saveToIndexedDB('settings', { key: 'pendingOperations', value: pending });
+      return pending;
+    });
   }
 
   private async getPendingOperations(): Promise<OperationLogEntry[]> {
@@ -2753,8 +2734,24 @@ class StorageServiceV2 {
     return data?.value || [];
   }
 
-  private async clearPendingOperations(): Promise<void> {
-    await saveToIndexedDB('settings', { key: 'pendingOperations', value: [] });
+  // The durable deletion log doubles as the retry list. Only touch files
+  // still listed on this connection, one at a time so saves can interleave.
+  private async cleanUpDropboxFiles(
+    primary: CloudProvider | null, files: CloudFile[], state: OperationLogState,
+  ): Promise<boolean> {
+    if (primary?.name !== 'Dropbox' || !state.complete) return true;
+    for (const file of files) {
+      const id = /^entry-(.+)\.json$/.exec(file.name)?.[1];
+      if (!id || !state.deleted.has(id)) continue;
+      if (this.syncDisabled || primary !== cloudStorageService.getPrimaryProvider()) return false;
+      try {
+        await cloudStorageWithRetry.deleteFromAll(file.path);
+      } catch {
+        // Stop on a persistent failure instead of holding the write queue.
+        return false;
+      }
+    }
+    return true;
   }
 
   // ============= End of Phase 2 Operation Files =============
@@ -4295,8 +4292,8 @@ class StorageServiceV2 {
       // Phase 2: Log the delete operation to operations.log
       await this.appendOperationToLog(id, 'delete');
 
-      // Remove the file as well as recording the logical deletion.
-      await this.quickSyncDelete(id);
+      // The deletion is durable. Reconcile retries any Dropbox file left behind.
+      await this.quickSyncDelete(id).catch(() => {});
     });
   }
 
@@ -5545,6 +5542,7 @@ class StorageServiceV2 {
       }
 
       // Use cached sync-state if available to avoid redundant download
+      const syncProvider = cloudStorageService.getPrimaryProvider();
       const [syncState, opState, allCloudFiles, localEntries] = await Promise.all([
         cachedSyncState ? this.parseSyncState(cachedSyncState) : this.getSyncState(),
         this.readOperationLog(),
@@ -5573,7 +5571,7 @@ class StorageServiceV2 {
       // 4. Sync pending operations (can't parallelize - needs op state)
       if (import.meta.env.DEV) console.log('📝 Syncing pending operations...');
       this.updateProgress('uploading', 0, totalFiles, 25, 'syncProgress.syncingOperations');
-      await this.syncPendingOperations();
+      const operationsSynced = await this.syncPendingOperations(opState);
 
       // 5. Compare and sync (main work)
       if (import.meta.env.DEV) console.log('🔀 Reconciling entries...');
@@ -5584,6 +5582,7 @@ class StorageServiceV2 {
       if (import.meta.env.DEV) console.log('💾 Updating sync state...');
       this.updateProgress('finalizing', 0, 0, 95, 'syncProgress.updatingSyncState');
       await this.updateSyncState();
+      const cleanedUp = await this.cleanUpDropboxFiles(syncProvider, cloudFiles, opState);
 
       // 7. Compact operation log in background (non-blocking)
       setTimeout(() => {
@@ -5608,8 +5607,7 @@ class StorageServiceV2 {
       // This ensures UI updates even if component wasn't mounted when listener was registered
       window.dispatchEvent(new CustomEvent('entries-changed'));
       
-      // Then update status to 'success' AFTER entries are notified
-      this.syncStatus = 'success';
+      this.syncStatus = operationsSynced && cleanedUp ? 'success' : 'error';
       this.currentProgress = null;
       this.notifyStatusListeners();
       
@@ -5696,6 +5694,7 @@ class StorageServiceV2 {
 
     try {
       // Quick sync: parallel fetch, no compaction
+      const syncProvider = cloudStorageService.getPrimaryProvider();
       const [opState, cloudFiles, localEntries] = await Promise.all([
         this.readOperationLog(),
         cloudStorageWithRetry.listFiles('entries'),
@@ -5703,7 +5702,7 @@ class StorageServiceV2 {
       ]);
 
       // Sync pending operations
-      await this.syncPendingOperations();
+      const operationsSynced = await this.syncPendingOperations(opState);
 
       // Reconcile
       const syncState = await this.getSyncState();
@@ -5711,12 +5710,13 @@ class StorageServiceV2 {
 
       // Update sync state
       await this.updateSyncState();
+      const cleanedUp = await this.cleanUpDropboxFiles(syncProvider, cloudFiles, opState);
 
       this.lastSyncTime = new Date();
       if (import.meta.env.DEV) console.log('⚡ Quick sync completed at', this.lastSyncTime.toISOString());
       
       this.notifyEntriesChanged();
-      this.syncStatus = 'success';
+      this.syncStatus = operationsSynced && cleanedUp ? 'success' : 'error';
       this.notifyStatusListeners();
       
       setTimeout(() => {

@@ -181,7 +181,9 @@ export class DropboxService implements CloudProvider {
       }),
     });
     this.session.check();
-    if (!response.ok) throw new Error(`Dropbox refresh failed (${response.status})`);
+    if (!response.ok) {
+      throw Object.assign(new Error(`Dropbox refresh failed (${response.status})`), { status: response.status });
+    }
     const data = await response.json();
     if (!data.access_token || !data.expires_in ||
         (current.accountId && data.account_id !== undefined && data.account_id !== current.accountId)) {
@@ -233,7 +235,9 @@ export class DropboxService implements CloudProvider {
       if (checkResponse) await checkResponse(result);
       return result;
     }, {
-      shouldRetry: error => !error?.status || error.status >= 500 || error.status === 429,
+      // Fetch rejects with TypeError on network failures. Session and account
+      // checks throw ordinary errors that backoff cannot fix.
+      shouldRetry: error => error instanceof TypeError || error?.status >= 500 || error?.status === 429,
     });
   }
 

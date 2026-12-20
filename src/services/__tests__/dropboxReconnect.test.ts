@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { scopedKey, setCurrentUserId } from '@/utils/userScope';
-import { getFromIndexedDB } from '@/utils/pwa';
+import { getFromIndexedDB, saveToIndexedDB } from '@/utils/pwa';
 import { SimpleModeCredentialStorage } from '@/utils/simpleModeCredentialStorage';
 import { connectionStateManager as manager } from '../connectionStateManager';
 import { cloudStorageService as cloud } from '../cloudStorageService';
@@ -91,21 +91,143 @@ it('surfaces exhausted Dropbox deletes without restarting on another primary', a
   expect(otherDelete).not.toHaveBeenCalled();
 });
 
-it('retains a pending deletion when its operation upload fails and retries on the next sync', async () => {
-  const primary = vi.spyOn(cloud, 'getPrimaryProvider').mockReturnValue(null);
+it('does not retry a rejected refresh while holding the write queue', async () => {
+  const api = await connectedDropbox();
+  api.mockResolvedValueOnce(new Response(null, { status: 401 }))
+    .mockResolvedValue(new Response(null, { status: 400 }));
+  const failed = expect(storage.quickSyncDelete('example')).rejects.toThrow('refresh failed');
+  await vi.advanceTimersByTimeAsync(30_000);
+  await failed;
+  expect(api).toHaveBeenCalledTimes(2);
+});
+
+it('stops immediately when the journal changes', async () => {
+  const api = await connectedDropbox();
+  localStorage.setItem(scopedKey('dropboxGeneration'), crypto.randomUUID());
+  const check = vi.spyOn(cloud.getPrimaryProvider(), 'assertCurrentAccount');
+  const failed = expect(storage.quickSyncDelete('example')).rejects.toThrow('connection changed');
+  await vi.advanceTimersByTimeAsync(30_000);
+  await failed;
+  expect(check).toHaveBeenCalledOnce();
+  expect(api).not.toHaveBeenCalled();
+});
+
+let syncTime = Date.now();
+function mockSync() {
+  // The singleton skips reconciliation for five seconds after a previous run.
+  syncTime += 60_000;
+  vi.spyOn(Date, 'now').mockReturnValue(syncTime);
+  const primary = vi.spyOn(cloud, 'getPrimaryProvider').mockReturnValue(new DropboxService());
+  const list = vi.spyOn(cloud, 'listFiles').mockResolvedValue([]);
+  const download = vi.spyOn(cloud, 'downloadFromPrimary').mockResolvedValue(null);
+  const upload = vi.spyOn(cloud, 'uploadToAll').mockResolvedValue(undefined);
+  const remove = vi.spyOn(cloud, 'deleteFromAll').mockResolvedValue(undefined);
+  return { primary, list, download, upload, remove };
+}
+
+function file(name: string) {
+  return { name, path: 'entries/' + name, modifiedAt: new Date(0) };
+}
+
+it.each(['performQuickSync', 'performFullSync'] as const)(
+  '%s reconciles unrelated entries and retries only failed operations', async sync => {
+    const { primary, upload } = mockSync();
+    primary.mockReturnValue(null);
+    await storage.deleteEntry('failed');
+    await storage.deleteEntry('ok');
+    await saveToIndexedDB('entries', { id: 'unrelated' });
+    primary.mockReturnValue(new DropboxService());
+    const attempts: string[] = [];
+    upload.mockImplementation(async (path, body) => {
+      if (!path.startsWith('operations/')) return;
+      const op = JSON.parse(body);
+      attempts.push(op.entryId);
+      if (op.entryId === 'failed' && attempts.length === 1) throw new Error('Write rejected');
+    });
+
+    await storage[sync]();
+    expect(storage.getSyncStatus().status).toBe('error');
+    expect(upload).toHaveBeenCalledWith('entries/entry-unrelated.json', expect.any(String));
+    expect(upload).toHaveBeenCalledWith('sync-state.json', expect.any(String));
+    expect((await getFromIndexedDB('settings', 'pendingOperations')).value)
+      .toMatchObject([{ entryId: 'failed' }]);
+
+    await storage.performQuickSync();
+    expect(attempts).toEqual(['failed', 'ok', 'failed']);
+    expect(storage.getSyncStatus().status).toBe('success');
+    expect((await getFromIndexedDB('settings', 'pendingOperations')).value).toEqual([]);
+  },
+);
+
+it('preserves a replacement queued for the same entry during an upload', async () => {
+  const { primary, upload } = mockSync();
+  primary.mockReturnValue(null);
   await storage.deleteEntry('example');
   primary.mockReturnValue(new DropboxService());
-  vi.spyOn(cloud, 'listFiles').mockResolvedValue([]);
-  vi.spyOn(cloud, 'downloadFromPrimary').mockResolvedValue(null);
-  const upload = vi.spyOn(cloud, 'uploadToAll').mockResolvedValue(undefined)
-    .mockRejectedValueOnce(new Error('Write rejected'));
-  await expect(storage.performQuickSync()).rejects.toThrow('Write rejected');
-  const pending = await getFromIndexedDB('settings', 'pendingOperations');
-  expect(pending.value).toMatchObject([{ type: 'delete', entryId: 'example' }]);
+  const first = (await getFromIndexedDB('settings', 'pendingOperations')).value[0];
+  upload.mockImplementationOnce(async () => {
+    upload.mockRejectedValueOnce(new Error('Write rejected'));
+    await storage.deleteEntry('example');
+  });
+  await storage.performQuickSync();
+  const pending = (await getFromIndexedDB('settings', 'pendingOperations')).value;
+  expect(pending).toMatchObject([{ type: 'delete', entryId: 'example' }]);
+  expect(pending[0].id).not.toBe(first.id);
+});
+
+it('keeps a durable delete successful and retries only listed leftovers on the next sync', async () => {
+  const { list, download, upload, remove } = mockSync();
+  remove.mockRejectedValueOnce(new Error('Cleanup exhausted'));
+  await expect(storage.deleteEntry('example')).resolves.toBeUndefined();
+  const [path, body] = upload.mock.calls[0];
+  list.mockImplementation(async directory => directory === 'operations'
+    ? [{ ...file(path.split('/').pop()), path }] : [file('entry-example.json')]);
+  download.mockImplementation(async target => {
+    if (target === path) return body;
+    if (target.endsWith('state-snapshot.json')) return JSON.stringify({
+      version: 1, deletedEntryIds: Array.from({ length: 1000 }, (_, i) => String(i)),
+    });
+    return null;
+  });
 
   await storage.performQuickSync();
-  expect(upload.mock.calls[1]).toEqual(upload.mock.calls[0]);
-  expect((await getFromIndexedDB('settings', 'pendingOperations')).value).toEqual([]);
+  expect(remove.mock.calls).toEqual([['entries/entry-example.json'], ['entries/entry-example.json']]);
+  expect(download).not.toHaveBeenCalledWith('entries/entry-example.json');
+});
+
+it('does not download an offline deletion on the first sync and removes its file', async () => {
+  const { primary, list, download, remove } = mockSync();
+  primary.mockReturnValue(null);
+  await storage.deleteEntry('offline');
+  primary.mockReturnValue(new DropboxService());
+  list.mockImplementation(async directory => directory === 'entries' ? [file('entry-offline.json')] : []);
+  await storage.performQuickSync();
+  expect(download).not.toHaveBeenCalledWith('entries/entry-offline.json');
+  expect(remove).toHaveBeenCalledWith('entries/entry-offline.json');
+});
+
+it('keeps offline deletions out of reconciliation when the cloud log is unreadable', async () => {
+  const { primary, list, download, remove } = mockSync();
+  primary.mockReturnValue(null);
+  await storage.deleteEntry('offline');
+  primary.mockReturnValue(new DropboxService());
+  list.mockImplementation(async directory => {
+    if (directory === 'operations') throw new Error('Cannot list operations');
+    return [file('entry-offline.json')];
+  });
+  await storage.performQuickSync();
+  expect(download).not.toHaveBeenCalledWith('entries/entry-offline.json');
+  expect(remove).not.toHaveBeenCalled();
+});
+
+it('does not send cleanup from an earlier listing to a replacement provider', async () => {
+  const { primary, list, download, upload, remove } = mockSync();
+  list.mockImplementation(async directory => directory === 'entries' ? [file('entry-old.json')] : []);
+  download.mockImplementation(async path => path.endsWith('state-snapshot.json')
+    ? JSON.stringify({ version: 1, deletedEntryIds: ['old'] }) : null);
+  upload.mockImplementation(async () => { primary.mockReturnValue(new DropboxService()); });
+  await storage.performQuickSync();
+  expect(remove).not.toHaveBeenCalled();
 });
 
 it('restores a bound token and starts syncing on the online event after an offline launch', async () => {
