@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as journal from '@/services/dropboxJournal';
 import { IDBFactory } from 'fake-indexeddb';
+import { buildAppLink } from '@/config/app';
 import { DropboxSync } from '../DropboxSync';
 import { connectionStateManager } from '@/services/connectionStateManager';
 import { storageServiceV2 } from '@/services/storageServiceV2';
@@ -12,7 +13,7 @@ import { saveToIndexedDB } from '@/utils/pwa';
 import { SimpleModeCredentialStorage } from '@/utils/simpleModeCredentialStorage';
 
 vi.mock('@/config/oauth', () => ({
-  oauthConfig: { dropbox: {} }, isDropboxConfigured: () => true,
+  oauthConfig: { dropbox: { clientId: 'test' } }, isDropboxConfigured: () => true,
 }));
 const remembered = vi.hoisted(() => ({ id: null as string | null }));
 vi.mock('@/integrations/supabase/client', () => ({
@@ -25,7 +26,9 @@ vi.mock('@/integrations/supabase/client', () => ({
   }) },
 }));
 vi.mock('@/services/cloudStorageService', () => ({ cloudStorageService: { getUploadQueueSize: () => 0 } }));
-vi.mock('@/services/storageServiceV2', () => ({ storageServiceV2: { enableSync: vi.fn(), disableSync: vi.fn() } }));
+vi.mock('@/services/storageServiceV2', () => ({
+  storageServiceV2: { enableSync: vi.fn(), disableSync: vi.fn(), getMasterKey: () => null },
+}));
 vi.mock('@/services/connectionStateManager', () => ({
   connectionStateManager: {
     isPrimaryProvider: () => false, isConnected: vi.fn(() => false), isExplicitlyDisabled: () => true, subscribe: () => () => {},
@@ -49,11 +52,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function callback() {
-  const state = generateOAuthState('dropbox');
-  storePKCEVerifier('dropbox', generateCodeVerifier(), state);
-  window.history.replaceState({}, '', '/?state=' + state + '&code=' + crypto.randomUUID());
-  const api = vi.fn(async (url: string) => {
+function renderDropbox() {
+  const api = vi.fn(async (url: string, _request: RequestInit) => {
     if (url.endsWith('get_current_account')) return Response.json({ account_id: 'dbid:b' });
     return Response.json({
       account_id: 'dbid:b', access_token: crypto.randomUUID(),
@@ -65,6 +65,45 @@ function callback() {
   render(<DropboxSync masterKey={null} onConfigChange={onConfigChange} />);
   return { api, onConfigChange };
 }
+
+function callback() {
+  const state = generateOAuthState('dropbox');
+  storePKCEVerifier('dropbox', generateCodeVerifier(), state);
+  window.history.replaceState({}, '', '/?state=' + state + '&code=' + crypto.randomUUID());
+  return renderDropbox();
+}
+
+it.each([true, false])('finishes desktop authorization only for matching state (matches: %s)', async matches => {
+  const store = vi.spyOn(await import('@/utils/oauth'), 'storePKCEVerifier');
+  const redirect = buildAppLink('/storage-callback');
+  const code = crypto.randomUUID();
+  const startOAuth = vi.fn(async (url: string) => {
+    const state = new URL(url).searchParams.get('state');
+    return redirect + '?' + new URLSearchParams({ code, state: matches ? state : 'wrong' });
+  });
+  vi.stubGlobal('electronAPI', { isElectron: true, startOAuth });
+  const { api, onConfigChange } = renderDropbox();
+  fireEvent.click(screen.getByText('storage.connectDropbox'));
+  await waitFor(() => expect(startOAuth).toHaveBeenCalledOnce());
+  expect(sessionStorage.getItem('pkce_dropbox')).toBeNull();
+
+  if (!matches) {
+    expect(await screen.findByText('storage.connectDropbox')).toBeEnabled();
+    expect(api).not.toHaveBeenCalled();
+    expect(connectionStateManager.registerProvider).not.toHaveBeenCalled();
+    return;
+  }
+
+  await waitFor(() => expect(onConfigChange).toHaveBeenCalledWith(true, true));
+  const [endpoint, request] = api.mock.calls[0];
+  const body = new URLSearchParams(String(request.body));
+  expect(endpoint).toBe('https://api.dropboxapi.com/oauth2/token');
+  expect(body.get('code')).toBe(code);
+  expect(body.get('redirect_uri')).toBe(redirect);
+  expect(body.get('code_verifier')).toBe(store.mock.calls[0][1]);
+  expect(connectionStateManager.registerProvider).toHaveBeenCalledOnce();
+  expect(storageServiceV2.enableSync).toHaveBeenCalledOnce();
+});
 
 it('stops a web callback before registration and revokes the unused token on cancel without switching', async () => {
   localStorage.setItem(scopedKey('dropboxOwner'), 'dbid:a');

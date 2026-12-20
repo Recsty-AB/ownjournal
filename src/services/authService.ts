@@ -3,12 +3,12 @@
  * Abstracts OAuth flows for different platforms (Web, Capacitor, Electron)
  */
 
-import { getPlatformInfo } from '@/utils/platformDetection';
 import { SUPABASE_CONFIG } from '@/config/supabase';
 import { getGoogleClientId } from '@/config/oauth';
 import { buildDeepLink } from '@/config/app';
 import {
   dropboxAuthorizationParams,
+  supportsNativeOAuth,
   generateCodeVerifier,
   generateCodeChallenge,
   generateOAuthState,
@@ -56,8 +56,6 @@ export class AuthService {
    * Initiate OAuth flow (platform-aware)
    */
   async authenticate(config: OAuthConfig): Promise<OAuthResult> {
-    const platform = getPlatformInfo();
-    
     // Rate limiting
     if (!checkOAuthRateLimit(config.provider)) {
       return {
@@ -67,18 +65,13 @@ export class AuthService {
     }
     
     try {
-      if (platform.isWeb) {
+      if (!supportsNativeOAuth()) {
         return await this.authenticateWeb(config);
-      } else if (platform.isCapacitor) {
-        return await this.authenticateCapacitor(config);
-      } else if (platform.isElectron) {
-        return await this.authenticateElectron(config);
       }
-      
-      return {
-        success: false,
-        error: 'Unsupported platform for OAuth',
-      };
+      if (window.Capacitor?.isNativePlatform?.()) {
+        return await this.authenticateCapacitor(config);
+      }
+      return await this.authenticateElectron(config);
     } catch (error: any) {
       console.error('OAuth authentication failed:', error);
       return {
