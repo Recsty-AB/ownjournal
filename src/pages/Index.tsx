@@ -1,5 +1,6 @@
 import { saveAs } from "file-saver";
 import { isNativePlatform, saveJsonBackupNative, shareFileNative } from "@/utils/nativeExport";
+import { supportsNativeOAuth } from "@/utils/oauth";
 import { canShowAnyPurchaseCTA, canShowNativeCheckout, canShowStripeCheckout } from "@/utils/platformDetection";
 import { NativePaywall } from "@/components/subscription/NativePaywall";
 import { BookOpen, Info, Share2, StickyNote, TriangleAlert } from "lucide-react";
@@ -2899,7 +2900,7 @@ const Index = () => {
           sessionStorage.setItem('settings-dialog-open', 'true');
           sessionStorage.setItem('onboarding-oauth-in-progress', pendingOAuthProvider);
           
-          if (oauthKey === 'dropbox' && !(await import('@/utils/platformDetection')).getPlatformInfo().isWeb) {
+          if (oauthKey === 'dropbox' && supportsNativeOAuth()) {
             // Native PKCE state lives in memory. Keep the renderer alive.
             sessionStorage.setItem('start-native-dropbox', 'true');
             setSettingsDefaultTab('storage');

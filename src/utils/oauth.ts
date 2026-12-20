@@ -65,18 +65,16 @@ export function getProviderFromState(state: string): string | null {
  */
 const pkceStore = new Map<string, { verifier: string; state: string; expiresAt: number; journal?: string }>();
 
-// Helper to detect if we should use sessionStorage (web only, not Capacitor/Electron)
-function shouldUseSessionStorage(): boolean {
+// An embedded browser can advertise Electron without OwnJournal's OAuth
+// bridge. Only native flows keep the page (and the in-memory verifier) alive.
+export function supportsNativeOAuth(): boolean {
   if (typeof window === 'undefined') return false;
-  
-  // Use memory for Capacitor (no page reload during OAuth)
-  if ((window as any).Capacitor?.isNativePlatform?.()) return false;
-  
-  // Use memory for Electron (no page reload during OAuth)
-  if ((window as any).electronAPI?.isElectron) return false;
-  
-  // Use sessionStorage for web (survives redirects)
-  return true;
+  return window.Capacitor?.isNativePlatform?.() === true ||
+    (window.electronAPI?.isElectron === true && typeof window.electronAPI.startOAuth === 'function');
+}
+
+function shouldUseSessionStorage(): boolean {
+  return typeof window !== 'undefined' && !supportsNativeOAuth();
 }
 
 export function storePKCEVerifier(provider: string, verifier: string, state: string): void {
@@ -239,21 +237,6 @@ export function validateTokenResponse(data: any, expectedScopes?: string[]): Tok
 }
 
 /**
- * Check if running on a native platform (Capacitor/Electron)
- */
-function isNativePlatform(): boolean {
-  if (typeof window === 'undefined') return false;
-  
-  // Check Capacitor
-  if ((window as any).Capacitor?.isNativePlatform?.()) return true;
-  
-  // Check Electron
-  if ((window as any).electronAPI?.isElectron) return true;
-  
-  return false;
-}
-
-/**
  * Get the OAuth redirect URI for a specific provider.
  *
  * For native platforms (Android/iOS), uses HTTPS App Links for storage OAuth:
@@ -265,7 +248,7 @@ function isNativePlatform(): boolean {
  */
 export function getOAuthRedirectUri(provider?: 'google-drive' | 'dropbox'): string {
   // For native platforms, use HTTPS App Link for storage providers
-  if (isNativePlatform() && (provider === 'google-drive' || provider === 'dropbox')) {
+  if (supportsNativeOAuth() && (provider === 'google-drive' || provider === 'dropbox')) {
     const redirectUri = buildAppLink('/storage-callback');
     if (import.meta.env.DEV) {
       console.log(`🔐 [${provider}] Native OAuth redirect URI:`, redirectUri);
