@@ -301,6 +301,11 @@ const cloudStorageWithRetry = {
   },
   
   async deleteFromAll(filePath: string): Promise<void> {
+    // Dropbox retries on the original authorized instance, including when a
+    // response is lost. Never restart those attempts on a new primary.
+    if (cloudStorageService.getPrimaryProvider()?.name === 'Dropbox') {
+      return cloudStorageService.deleteFromAll(filePath);
+    }
     return retryWithBackoff(
       () => cloudStorageService.deleteFromAll(filePath),
       `Delete ${filePath}`,
@@ -2696,17 +2701,17 @@ class StorageServiceV2 {
       console.log(`📤 Syncing ${pending.length} pending operations...`);
     }
 
-    // Upload all pending operations as individual files
+    // Keep the batch if a write fails. The same operation IDs are safe to
+    // upload again, but losing a pending delete can resurrect a leftover file.
     const uploads = pending.map(op =>
       cloudStorageWithRetry.uploadToAll(
         `operations/${op.id}.json`,
         JSON.stringify(op)
-      ).catch(error => {
-        if (import.meta.env.DEV) console.warn(`Failed to upload ${op.id}:`, error);
-      })
+      )
     );
 
-    await Promise.allSettled(uploads);
+    const failed = (await Promise.allSettled(uploads)).find(result => result.status === 'rejected');
+    if (failed) throw failed.reason;
     await this.clearPendingOperations();
     
     if (import.meta.env.DEV) {
@@ -4290,7 +4295,7 @@ class StorageServiceV2 {
       // Phase 2: Log the delete operation to operations.log
       await this.appendOperationToLog(id, 'delete');
 
-      // Best-effort quick sync to cloud (delete file)
+      // Remove the file as well as recording the logical deletion.
       await this.quickSyncDelete(id);
     });
   }
@@ -6359,21 +6364,10 @@ class StorageServiceV2 {
   // Phase 2: Obsolete deletion methods removed - replaced by operations.log
   // quickSyncDelete simplified - just tries to delete the file
 
-  /**
-   * Quick, single-item delete sync (best-effort file deletion from cloud)
-   */
+  /** Delete the cloud file after recording the operation that prevents re-download. */
   async quickSyncDelete(id: string): Promise<void> {
     if (!this.isOnline || !cloudStorageService.getPrimaryProvider()) return;
-    
-    try {
-      // Best-effort: delete the file from cloud storage
-      // operations.log already has the delete operation, this just cleans up the file
-      await cloudStorageWithRetry.deleteFromAll(`entries/entry-${id}.json`);
-      if (import.meta.env.DEV) console.log(`✅ Deleted entry file ${id} from cloud`);
-    } catch (e) {
-      // File deletion failed but that's OK - operations.log will prevent re-download
-      if (import.meta.env.DEV) console.warn(`⚠️ File delete failed for ${id} (non-critical):`, e);
-    }
+    await cloudStorageWithRetry.deleteFromAll(`entries/entry-${id}.json`);
   }
 
   /**
