@@ -1,6 +1,11 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import type { Session } from '@supabase/supabase-js';
+import { supabase } from '@/integrations/supabase/client';
+import { storageServiceV2 } from '@/services/storageServiceV2';
+import * as oauth from '@/utils/oauthInitiator';
+import * as platform from '@/utils/platformDetection';
 import Index from '../Index';
 
 // Mock react-i18next including initReactI18next (needed by i18n/config)
@@ -57,6 +62,7 @@ vi.mock('@/services/storageServiceV2', () => ({
     saveEntry: vi.fn().mockResolvedValue(undefined),
     deleteEntry: vi.fn().mockResolvedValue(undefined),
     getMasterKey: vi.fn(() => null),
+    getCurrentSyncProgress: () => null,
     performFullSync: vi.fn().mockResolvedValue(undefined),
     onSyncProgress: vi.fn(() => () => {}),
     onMasterKeyChanged: vi.fn(() => () => {}),
@@ -70,7 +76,7 @@ vi.mock('@/services/storageServiceV2', () => ({
     onStatusChange: vi.fn(() => () => {}),
     onCloudProviderConnected: vi.fn().mockResolvedValue(undefined),
     getSyncStatus: vi.fn(() => 'idle'),
-    isPendingOAuth: false,
+    get isPendingOAuth() { return false; },
     resetEncryptionState: vi.fn(),
     ensureAutoSyncRunning: vi.fn(),
     hasCachedEncryptionKey: vi.fn(() => false),
@@ -162,11 +168,60 @@ vi.mock('@/utils/nativeExport', () => ({
   shareFileNative: vi.fn(),
 }));
 
+vi.mock('@/components/auth/JournalPasswordDialog', () => ({
+  JournalPasswordDialog: ({ open, onPasswordSet }: { open: boolean; onPasswordSet: (value: string) => void }) =>
+    open && <button onClick={() => onPasswordSet('test')}>Set password</button>,
+}));
+
+// Leave the one-shot native marker in place for inspection before DropboxSync consumes it.
+vi.mock('@/components/settings/SettingsDialog', () => ({ SettingsDialog: () => null }));
+vi.mock('@/components/help/HelpDialog', () => ({ HelpDialog: () => null }));
+vi.mock('@/components/journal/Timeline', () => ({ Timeline: () => null }));
+vi.mock('@/components/layout/Header', () => ({ Header: () => null }));
+vi.mock('@capacitor/app', () => ({ App: { addListener: async () => ({ remove: vi.fn() }) } }));
+vi.mock('@capacitor/browser', () => ({ Browser: { close: vi.fn() } }));
+
 const wrap = (ui: React.ReactElement) => <MemoryRouter>{ui}</MemoryRouter>;
 
 describe('Index', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  describe('pending Dropbox onboarding after password entry', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+      sessionStorage.clear();
+      localStorage.clear();
+    });
+
+    it.each(['embedded browser', 'desktop', 'Capacitor'])('routes OAuth on %s', async environment => {
+      if (environment !== 'Capacitor') vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Chrome Electron');
+      if (environment === 'desktop') vi.stubGlobal('electronAPI', { isElectron: true, startOAuth: vi.fn() });
+      // Avoid reusing the platform cached by an earlier page render.
+      vi.spyOn(platform, 'getPlatformInfo').mockImplementation(platform.detectPlatform);
+      vi.mocked(supabase.auth.getSession).mockResolvedValueOnce({
+        data: { session: { user: { id: 'test-user' } } as Session }, error: null,
+      });
+      vi.spyOn(storageServiceV2, 'isPendingOAuth', 'get').mockReturnValue(true);
+      const initiate = vi.spyOn(oauth, 'initiateOAuth').mockResolvedValue({ success: true });
+      sessionStorage.setItem('onboarding-pending-oauth', 'dropbox');
+      localStorage.setItem('journalEncryptionMode', 'e2e');
+      render(wrap(<Index />));
+      fireEvent(window, new Event('require-password'));
+      const submit = await screen.findByText('Set password');
+      if (environment === 'Capacitor') vi.stubGlobal('Capacitor', { isNativePlatform: () => true, getPlatform: () => 'ios' });
+      fireEvent.click(submit);
+
+      if (environment === 'embedded browser') {
+        await waitFor(() => expect(initiate).toHaveBeenCalledWith('dropbox'));
+        expect(sessionStorage.getItem('start-native-dropbox')).toBeNull();
+      } else {
+        await waitFor(() => expect(sessionStorage.getItem('start-native-dropbox')).toBe('true'));
+        expect(initiate).not.toHaveBeenCalled();
+      }
+    });
   });
 
   it('should render successfully', () => {

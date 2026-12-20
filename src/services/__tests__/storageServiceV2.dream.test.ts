@@ -29,29 +29,42 @@ vi.mock('@/utils/pwa', () => {
   };
   return {
     openDB: vi.fn(async () => ({
+      close: vi.fn(),
       transaction: () => ({
-        objectStore: (name: string) => ({
-          getAll: () => {
-            const req: any = {};
-            setTimeout(() => {
-              req.result = Array.from(getStore(name).values()).map((v) => structuredClone(v));
-              req.onsuccess?.();
-            }, 0);
-            return req;
-          },
-          clear: () => {
-            const req: any = {};
-            getStore(name).clear();
-            setTimeout(() => req.onsuccess?.(), 0);
-            return req;
-          },
-          delete: (key: string) => {
-            const req: any = {};
-            getStore(name).delete(key);
-            setTimeout(() => req.onsuccess?.(), 0);
-            return req;
-          },
-        }),
+        oncomplete: undefined as (() => void) | undefined,
+        objectStore(name: string) {
+          return {
+            get: (key: string) => {
+              const req = { result: structuredClone(getStore(name).get(key)), onsuccess: null as (() => void) | null };
+              queueMicrotask(() => req.onsuccess?.());
+              return req;
+            },
+            put: (value: { key: string }) => {
+              getStore(name).set(value.key, structuredClone(value));
+              queueMicrotask(() => this.oncomplete?.());
+            },
+            getAll: () => {
+              const req: any = {};
+              setTimeout(() => {
+                req.result = Array.from(getStore(name).values()).map((v) => structuredClone(v));
+                req.onsuccess?.();
+              }, 0);
+              return req;
+            },
+            clear: () => {
+              const req: any = {};
+              getStore(name).clear();
+              setTimeout(() => req.onsuccess?.(), 0);
+              return req;
+            },
+            delete: (key: string) => {
+              const req: any = {};
+              getStore(name).delete(key);
+              setTimeout(() => req.onsuccess?.(), 0);
+              return req;
+            },
+          };
+        },
       }),
     })),
     saveToIndexedDB: vi.fn(async (name: string, value: any) => {

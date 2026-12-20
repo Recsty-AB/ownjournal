@@ -181,7 +181,9 @@ export class DropboxService implements CloudProvider {
       }),
     });
     this.session.check();
-    if (!response.ok) throw new Error(`Dropbox refresh failed (${response.status})`);
+    if (!response.ok) {
+      throw Object.assign(new Error(`Dropbox refresh failed (${response.status})`), { status: response.status });
+    }
     const data = await response.json();
     if (!data.access_token || !data.expires_in ||
         (current.accountId && data.account_id !== undefined && data.account_id !== current.accountId)) {
@@ -214,7 +216,9 @@ export class DropboxService implements CloudProvider {
     return this.credentials.accessToken;
   }
 
-  private async apiCall(url: string, options: RequestInit = {}): Promise<Response> {
+  private async apiCall(
+    url: string, options: RequestInit = {}, checkResponse?: (response: Response) => Promise<void>,
+  ): Promise<Response> {
     const send = async (rejected?: string) => {
       const token = await this.ensureValidToken(rejected);
       this.assertCurrentAccount();
@@ -227,9 +231,13 @@ export class DropboxService implements CloudProvider {
     };
     return retryWithBackoff(async () => {
       const { response, token } = await send();
-      return response.status === 401 ? (await send(token)).response : response;
+      const result = response.status === 401 ? (await send(token)).response : response;
+      if (checkResponse) await checkResponse(result);
+      return result;
     }, {
-      shouldRetry: error => !error?.status || error.status >= 500 || error.status === 429,
+      // Fetch rejects with TypeError on network failures. Session and account
+      // checks throw ordinary errors that backoff cannot fix.
+      shouldRetry: error => error instanceof TypeError || error?.status >= 500 || error?.status === 429,
     });
   }
 
@@ -693,37 +701,24 @@ export class DropboxService implements CloudProvider {
   }
 
   async delete(filePath: string): Promise<void> {
-    // Normalize path to avoid double OwnJournal nesting
-    const sanitizedPath = this.normalizeDropboxPath(filePath);
-    
-    if (this.shouldLog()) {
-      console.log(`🗑️ Dropbox delete: ${sanitizedPath}`);
-    }
-    
-    const response = await this.apiCall('https://api.dropboxapi.com/2/files/delete_v2', {
+    const path = this.normalizeDropboxPath(filePath);
+    // Serialize with uploads. Keep HTTP failures and rejected fetches in the
+    // same retry loop on this account, even if the primary provider changes.
+    await this.queueWriteOperation(() => this.apiCall('https://api.dropboxapi.com/2/files/delete_v2', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ path: sanitizedPath })
-    });
-
-    // Handle rate limiting (429) - throw specific error for caller to handle
-    if (response.status === 429) {
-      const rateLimitError = new Error('RATE_LIMITED: Dropbox API rate limit exceeded') as Error & { status: number };
-      rateLimitError.status = 429;
-      throw rateLimitError;
-    }
-
-    // Log 409 errors on delete for debugging (but don't throw - file may not exist)
-    if (response.status === 409) {
-      const errorText = await response.text().catch(() => '');
-      this.log409Error('delete', sanitizedPath, errorText);
-      return; // 409 on delete is typically "file not found" - not an error
-    }
-    
-    if (!response.ok) {
-      const error = await getApiErrorDetails(response);
-      throw new Error(`Dropbox delete failed (${response.status}): ${error}`);
-    }
+      body: JSON.stringify({ path }),
+    }, async response => {
+      if (response.ok) return;
+      let status = response.status;
+      if (status === 409) {
+        const detail = await response.text();
+        // A retry can find the file already gone after a lost response.
+        if (/\bpath(?:_lookup)?\/not_found\b/.test(detail)) return;
+        if (detail.includes('too_many_write_operations')) status = 429;
+      }
+      throw Object.assign(new Error(`Dropbox delete failed (${response.status})`), { status });
+    }));
   }
 
   async exists(filePath: string): Promise<boolean> {

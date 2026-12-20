@@ -29,8 +29,24 @@ function callback(url: string) {
 
 describe('Dropbox PKCE round trips', () => {
   afterEach(() => {
+    sessionStorage.clear();
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
     vi.resetModules();
+  });
+
+  it('uses the web flow for a direct AuthService call in an Electron browser without a bridge', async () => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Chrome Electron');
+    vi.stubGlobal('location', new URL('https://journal.example/'));
+    const { AuthService } = await import('../authService');
+    await AuthService.getInstance().authenticate({
+      provider: 'dropbox', clientId: 'test', scopes: [],
+      authUrl: 'https://example.invalid/authorize', tokenUrl: 'https://example.invalid/exchange',
+    });
+    const destination = new URL(window.location.href);
+    expect(destination.origin + destination.pathname).toBe('https://example.invalid/authorize');
+    expect(destination.searchParams.get('redirect_uri')).toBe('https://journal.example/');
+    expect(sessionStorage.getItem('pkce_dropbox')).toBeTruthy();
   });
 
   it.each(['ios', 'android', 'electron'])('keeps the account ID on %s', async platform => {

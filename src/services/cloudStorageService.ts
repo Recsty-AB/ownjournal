@@ -207,6 +207,7 @@ export class CloudStorageService {
       this.handlePotentialTokenExpiration(error, primary.name);
       
       if (import.meta.env.DEV) console.error(`Failed to delete ${filePath} from ${primary.name}:`, error);
+      if (primary.name === 'Dropbox') throw error;
     }
   }
 
