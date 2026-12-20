@@ -273,8 +273,12 @@ function getRetryAfterMs(error: any): number | null {
 // Write operations (upload/delete) get more retries than read operations
 const cloudStorageWithRetry = {
   async uploadToAll(filePath: string, content: string): Promise<void> {
+    const original = cloudStorageService.getPrimaryProvider();
     return retryWithBackoff(
-      () => cloudStorageService.uploadToAll(filePath, content),
+      () => {
+        if (original !== cloudStorageService.getPrimaryProvider()) throw new Error('Upload destination changed');
+        return cloudStorageService.uploadToAll(filePath, content);
+      },
       `Upload ${filePath}`,
       3 // Fewer retries so failures surface faster
     );
@@ -838,7 +842,7 @@ class StorageServiceV2 {
     }
     
     // Bind event listeners with proper cleanup tracking
-    const handleOnline = () => {
+    const handleOnline = async () => {
       this.isOnline = true;
       if (this.isSyncing) {
         this.notifyStatusListeners();
@@ -847,6 +851,14 @@ class StorageServiceV2 {
       this.syncStatus = 'idle';
       this.notifyStatusListeners();
       
+      // An offline launch cannot verify Dropbox, so there may be no
+      // registered provider yet. Retry restore before deciding to sync.
+      if (this.isInitialized && !cloudStorageService.getPrimaryProvider()) {
+        const { connectionStateManager } = await import('@/services/connectionStateManager');
+        await connectionStateManager.ensureConnections(this.masterKey ?? null);
+        if (!this.isOnline) return;
+      }
+
       // FIXED: Sync when coming back online. Simple mode has no masterKey; require it only in E2E.
       const e2eMode = isE2EEnabled();
       const canSync = this.isInitialized && !this.isSyncing && cloudStorageService.getPrimaryProvider() && (e2eMode ? !!this.masterKey : true);

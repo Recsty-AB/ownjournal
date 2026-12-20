@@ -2,7 +2,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { BrowserRouter, HashRouter, Routes, Route, Navigate } from "react-router-dom";
 import { ThemeProvider } from "next-themes";
 import { APP_THEMES } from "./hooks/useAppTheme";
 import { Suspense, lazy } from "react";
@@ -24,8 +24,11 @@ const queryClient = new QueryClient();
 function AppShell() {
   useDocumentLangSync();
   useSystemChrome();
+  // Packaged Electron loads index.html via file://, including after a
+  // Dropbox journal switch. Its filesystem path is not a route.
+  const Router = window.location.protocol === 'file:' && window.electronAPI?.isElectron ? HashRouter : BrowserRouter;
   return (
-    <BrowserRouter>
+    <Router>
       <Suspense fallback={null}>
         <Routes>
               <Route path="/" element={<Index />} />
@@ -42,7 +45,7 @@ function AppShell() {
               <Route path="*" element={<NotFound />} />
         </Routes>
       </Suspense>
-    </BrowserRouter>
+    </Router>
   );
 }
 

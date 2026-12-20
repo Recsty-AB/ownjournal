@@ -8,6 +8,7 @@ import { SUPABASE_CONFIG } from '@/config/supabase';
 import { getGoogleClientId } from '@/config/oauth';
 import { buildDeepLink } from '@/config/app';
 import {
+  dropboxAuthorizationParams,
   generateCodeVerifier,
   generateCodeChallenge,
   generateOAuthState,
@@ -120,12 +121,12 @@ export class AuthService {
     }
     
     // Build authorization URL
-    const redirectUri = config.redirectUri || getOAuthRedirectUri();
+    const redirectUri = config.redirectUri || getOAuthRedirectUri(config.provider);
     const authUrl = new URL(config.authUrl);
     authUrl.searchParams.set('client_id', config.clientId);
     authUrl.searchParams.set('redirect_uri', redirectUri);
     authUrl.searchParams.set('response_type', 'code');
-    authUrl.searchParams.set('scope', config.scopes.join(' '));
+    if (config.scopes.length) authUrl.searchParams.set('scope', config.scopes.join(' '));
     authUrl.searchParams.set('state', state);
     authUrl.searchParams.set('code_challenge', codeChallenge);
     authUrl.searchParams.set('code_challenge_method', 'S256');
@@ -135,7 +136,7 @@ export class AuthService {
       authUrl.searchParams.set('access_type', 'offline');
       authUrl.searchParams.set('prompt', 'consent');
     } else if (config.provider === 'dropbox') {
-      authUrl.searchParams.set('token_access_type', 'offline');
+      dropboxAuthorizationParams().forEach((value, key) => authUrl.searchParams.set(key, value));
     }
     
     // Redirect to OAuth provider
@@ -188,7 +189,7 @@ export class AuthService {
       }
       
       // Exchange code for tokens
-      const redirectUri = finalConfig.redirectUri || getOAuthRedirectUri();
+      const redirectUri = finalConfig.redirectUri || getOAuthRedirectUri(finalConfig.provider);
       const tokens = await this.exchangeCodeForTokens(
         finalConfig,
         code,
@@ -238,7 +239,7 @@ export class AuthService {
       authUrl.searchParams.set('client_id', effectiveClientId);
       authUrl.searchParams.set('redirect_uri', redirectUri);
       authUrl.searchParams.set('response_type', 'code');
-      authUrl.searchParams.set('scope', config.scopes.join(' '));
+      if (config.scopes.length) authUrl.searchParams.set('scope', config.scopes.join(' '));
       authUrl.searchParams.set('state', state);
       authUrl.searchParams.set('code_challenge', codeChallenge);
       authUrl.searchParams.set('code_challenge_method', 'S256');
@@ -248,7 +249,7 @@ export class AuthService {
         authUrl.searchParams.set('access_type', 'offline');
         authUrl.searchParams.set('prompt', 'consent');
       } else if (config.provider === 'dropbox') {
-        authUrl.searchParams.set('token_access_type', 'offline');
+        dropboxAuthorizationParams().forEach((value, key) => authUrl.searchParams.set(key, value));
       }
       
       // Import Capacitor modules dynamically
@@ -278,6 +279,10 @@ export class AuthService {
         // Set up deep link listener (await the promise)
         const listener = await App.addListener('appUrlOpen', async (data: any) => {
           if (isResolved) return;
+          if (config.provider === 'dropbox') {
+            const callback = data.url.split(/[?#]/)[0];
+            if (callback !== redirectUri && callback !== buildDeepLink('/storage-callback')) return;
+          }
           isResolved = true;
           clearTimeout(timeout);
           
@@ -441,12 +446,13 @@ export class AuthService {
       storePKCEVerifier(config.provider, codeVerifier, state);
       
       // Build authorization URL with deep link redirect
-      const redirectUri = config.redirectUri || buildDeepLink('/oauth/callback');
+      const redirectUri = config.redirectUri || (config.provider === 'dropbox'
+        ? getOAuthRedirectUri('dropbox') : buildDeepLink('/oauth/callback'));
       const authUrl = new URL(config.authUrl);
       authUrl.searchParams.set('client_id', config.clientId);
       authUrl.searchParams.set('redirect_uri', redirectUri);
       authUrl.searchParams.set('response_type', 'code');
-      authUrl.searchParams.set('scope', config.scopes.join(' '));
+      if (config.scopes.length) authUrl.searchParams.set('scope', config.scopes.join(' '));
       authUrl.searchParams.set('state', state);
       authUrl.searchParams.set('code_challenge', codeChallenge);
       authUrl.searchParams.set('code_challenge_method', 'S256');
@@ -456,7 +462,7 @@ export class AuthService {
         authUrl.searchParams.set('access_type', 'offline');
         authUrl.searchParams.set('prompt', 'consent');
       } else if (config.provider === 'dropbox') {
-        authUrl.searchParams.set('token_access_type', 'offline');
+        dropboxAuthorizationParams().forEach((value, key) => authUrl.searchParams.set(key, value));
       }
       
       // Check if Electron API is available
@@ -472,6 +478,9 @@ export class AuthService {
       
       // Parse callback URL
       const url = new URL(callbackUrl);
+      if (config.provider === 'dropbox' && url.origin + url.pathname !== redirectUri) {
+        throw new Error('Unexpected Dropbox redirect');
+      }
       const code = url.searchParams.get('code');
       const returnedState = url.searchParams.get('state');
       const error = url.searchParams.get('error');
@@ -551,44 +560,6 @@ export class AuthService {
     
     const data = await response.json();
     return validateTokenResponse(data, config.scopes);
-  }
-  
-  /**
-   * Refresh access token using refresh token
-   */
-  async refreshToken(
-    provider: 'google-drive' | 'dropbox',
-    refreshToken: string,
-    clientId: string,
-    tokenUrl: string
-  ): Promise<TokenResponse> {
-    const body = new URLSearchParams({
-      refresh_token: refreshToken,
-      client_id: clientId,
-      grant_type: 'refresh_token',
-    });
-    
-    const response = await fetch(tokenUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded',
-      },
-      body: body.toString(),
-    });
-    
-    if (!response.ok) {
-      const error = await response.text();
-      throw new Error(`Token refresh failed: ${error}`);
-    }
-    
-    const data = await response.json();
-    
-    // Refresh might not return a new refresh token, preserve the old one
-    if (!data.refresh_token) {
-      data.refresh_token = refreshToken;
-    }
-    
-    return validateTokenResponse(data);
   }
   
   /**

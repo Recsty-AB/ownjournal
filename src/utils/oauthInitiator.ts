@@ -5,6 +5,7 @@
 
 import { oauthConfig, isGoogleDriveConfigured, isDropboxConfigured, getGoogleClientId } from '@/config/oauth';
 import {
+  dropboxAuthorizationParams,
   generateCodeVerifier,
   generateCodeChallenge,
   generateOAuthState,
@@ -128,7 +129,7 @@ async function initiateDropboxOAuth(): Promise<InitiateOAuthResult> {
       `client_id=${encodeURIComponent(clientId)}&` +
       `response_type=code&` +
       `redirect_uri=${encodeURIComponent(redirectUri)}&` +
-      `token_access_type=offline&` +
+      `${dropboxAuthorizationParams()}&` +
       `state=${encodeURIComponent(state)}&` +
       `code_challenge=${encodeURIComponent(codeChallenge)}&` +
       `code_challenge_method=S256`;

@@ -403,9 +403,23 @@ const Index = () => {
       setSettingsDefaultTab("storage");
       setShowSettings(true);
     };
+    const handleDropboxFailure = () => {
+      toast({
+        title: t('storage.dropboxConnectionFailed'),
+        action: (
+          <ToastAction altText={t('index.connectStorage')} onClick={handleOpenSettingsStorage}>
+            {t('index.connectStorage')}
+          </ToastAction>
+        ),
+      });
+    };
     window.addEventListener('open-settings-storage', handleOpenSettingsStorage);
-    return () => window.removeEventListener('open-settings-storage', handleOpenSettingsStorage);
-  }, []);
+    window.addEventListener('dropbox-restore-failed', handleDropboxFailure);
+    return () => {
+      window.removeEventListener('open-settings-storage', handleOpenSettingsStorage);
+      window.removeEventListener('dropbox-restore-failed', handleDropboxFailure);
+    };
+  }, [toast, t]);
 
   // Listen for close-settings event from onboarding flow
   // Track when onboarding completion requested Settings to stay closed
@@ -2885,6 +2899,13 @@ const Index = () => {
           sessionStorage.setItem('settings-dialog-open', 'true');
           sessionStorage.setItem('onboarding-oauth-in-progress', pendingOAuthProvider);
           
+          if (oauthKey === 'dropbox' && !(await import('@/utils/platformDetection')).getPlatformInfo().isWeb) {
+            // Native PKCE state lives in memory. Keep the renderer alive.
+            sessionStorage.setItem('start-native-dropbox', 'true');
+            setSettingsDefaultTab('storage');
+            setShowSettings(true);
+            return;
+          }
           // Start OAuth - will redirect away from page
           const result = await initiateOAuth(oauthKey);
           if (!result.success) {

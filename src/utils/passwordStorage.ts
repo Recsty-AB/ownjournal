@@ -21,7 +21,7 @@ import {
   shouldPersistPassword,
   type PasswordPersistenceMode
 } from './passwordPersistenceSettings';
-import { scopedKey } from './userScope';
+import { scopedKey, currentJournal } from './userScope';
 
 // Per-user: each account can have its own journal password
 const STORAGE_KEY = 'ownjournal_encrypted_password';
@@ -224,9 +224,7 @@ export async function retrievePassword(): Promise<string | null> {
       stored =
         localStorage.getItem(scopedKey(STORAGE_KEY)) ??
         sessionStorage.getItem(scopedKey(STORAGE_KEY)) ??
-        localStorage.getItem(STORAGE_KEY) ??
-        sessionStorage.getItem(STORAGE_KEY) ??
-        null;
+        (currentJournal() ? null : localStorage.getItem(STORAGE_KEY) ?? sessionStorage.getItem(STORAGE_KEY));
     }
     
     if (!stored) {
@@ -279,8 +277,8 @@ export function hasStoredPassword(): boolean {
     localStorage.getItem(scopedKey(STORAGE_KEY)) !== null ||
     sessionStorage.getItem(scopedKey(STORAGE_KEY)) !== null ||
     // Legacy unscoped fallback for migrating users
-    localStorage.getItem(STORAGE_KEY) !== null ||
-    sessionStorage.getItem(STORAGE_KEY) !== null
+    (!currentJournal() && (localStorage.getItem(STORAGE_KEY) !== null ||
+      sessionStorage.getItem(STORAGE_KEY) !== null))
   );
 }
 

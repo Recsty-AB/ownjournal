@@ -716,9 +716,6 @@ export const StorageSettings = () => {
         if (primaryName === 'Google Drive') { 
           CloudCredentialStorage.clearCredentials('google-drive'); 
           SimpleModeCredentialStorage.clearGoogleDriveCredentials(); 
-        } else if (primaryName === 'Dropbox') { 
-          CloudCredentialStorage.clearCredentials('dropbox'); 
-          SimpleModeCredentialStorage.clearDropboxCredentials(); 
         } else if (primaryName === 'Nextcloud') { 
           CloudCredentialStorage.clearCredentials('nextcloud'); 
           localStorage.removeItem('nextcloud_simple_credentials'); 
@@ -788,9 +785,6 @@ export const StorageSettings = () => {
         if (primaryName === 'Google Drive') { 
           CloudCredentialStorage.clearCredentials('google-drive'); 
           SimpleModeCredentialStorage.clearGoogleDriveCredentials(); 
-        } else if (primaryName === 'Dropbox') { 
-          CloudCredentialStorage.clearCredentials('dropbox'); 
-          SimpleModeCredentialStorage.clearDropboxCredentials(); 
         } else if (primaryName === 'Nextcloud') { 
           CloudCredentialStorage.clearCredentials('nextcloud'); 
           localStorage.removeItem('nextcloud_simple_credentials'); 

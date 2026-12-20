@@ -622,7 +622,7 @@ export const NextcloudSync = ({ onConfigChange, masterKey, onRequirePassword, is
 
   const handleDisconnect = async () => {
     // Check for pending uploads and warn user
-    const pendingCount = cloudStorageService.getUploadQueueSize();
+    const pendingCount = cloudStorageService.getUploadQueueSize('Nextcloud');
     if (pendingCount > 0) {
       const confirmed = window.confirm(
         t('storage.pendingUploadsWarning', { count: pendingCount })

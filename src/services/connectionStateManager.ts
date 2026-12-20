@@ -20,6 +20,7 @@ class ConnectionStateManager {
   private listeners = new Set<ConnectionListener>();
   private recentlyDisconnected = new Map<string, number>(); // Track recently disconnected providers
   private ensureConnectionsInProgress = false;
+  private dropboxRestoreFailureReported = false;
   /** Skip iCloud auto-connect until this timestamp (avoids hammering 421 when origin not allowed) */
   private icloudSkipAutoConnectUntil = 0;
   
@@ -200,39 +201,8 @@ class ConnectionStateManager {
         { 
           name: 'Dropbox', 
           connect: async () => {
-            const { DropboxService } = await import('@/services/dropboxService');
-            let credentials = null;
-            
-            // Primary: E2E encrypted credentials
-            if (encryptionMode === 'e2e' && masterKey) {
-              credentials = await CloudCredentialStorage.loadCredentials('dropbox', masterKey);
-            }
-            
-            // Fallback: Simple mode credentials
-            if (!credentials && encryptionMode === 'simple') {
-              credentials = SimpleModeCredentialStorage.loadDropboxCredentials();
-            }
-            
-            // NEW: Additional fallback for E2E mode - check simple storage too
-            if (!credentials && encryptionMode === 'e2e' && masterKey) {
-              const simpleCredentials = SimpleModeCredentialStorage.loadDropboxCredentials();
-              if (simpleCredentials) {
-                // Migrate to E2E storage and use
-                await CloudCredentialStorage.saveCredentials(simpleCredentials, masterKey);
-                SimpleModeCredentialStorage.clearDropboxCredentials();
-                credentials = simpleCredentials;
-                if (import.meta.env.DEV) {
-                  console.log('🔄 [Dropbox] Migrated credentials from Simple to E2E storage');
-                }
-              }
-            }
-            
-            if (credentials) {
-              const service = new DropboxService();
-              await service.connect(credentials, masterKey || null);
-              return service;
-            }
-            return null;
+            const { restoreDropbox } = await import('@/services/dropboxService');
+            return restoreDropbox(masterKey);
           }
         },
         { 
@@ -425,7 +395,16 @@ class ConnectionStateManager {
         if (import.meta.env.DEV) console.log(`⚠️ ${name} connect function returned null (no credentials found)`);
       }
     } catch (error) {
-      if (import.meta.env.DEV) console.warn(`❌ Could not auto-bind ${name}:`, error);
+      if (name === 'Dropbox') {
+        // Startup can attempt several restores. Offline launches retry on
+        // the online event and should not consume the one notification.
+        if (navigator.onLine && !this.dropboxRestoreFailureReported) {
+          this.dropboxRestoreFailureReported = true;
+          window.dispatchEvent(new Event('dropbox-restore-failed'));
+        }
+      } else if (import.meta.env.DEV) {
+        console.warn(`❌ Could not auto-bind ${name}:`, error);
+      }
       if (name === 'iCloud' && (error instanceof NeedsAppleSignInError || error instanceof CloudKitOriginError)) {
         this.icloudSkipAutoConnectUntil = Date.now() + 60_000;
         if (import.meta.env.DEV) console.log(`⏭️ iCloud auto-bind skipped for 60s to avoid repeated errors`);
@@ -438,6 +417,10 @@ class ConnectionStateManager {
    * This is the ONLY way to mark a provider as connected
    */
   registerProvider(name: string, service: CloudProvider): void {
+    if (name === 'Dropbox') {
+      if (!service.assertCurrentAccount) throw new Error('Unverified Dropbox connection');
+      service.assertCurrentAccount();
+    }
     const wasConnected = this.connections.has(name);
     
     // CRITICAL: If there's already a primary and we're adding a NEW provider,

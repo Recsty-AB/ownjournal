@@ -1,5 +1,4 @@
 const { contextBridge, ipcRenderer } = require('electron');
-const path = require('path');
 
 /**
  * Validate file path to prevent directory traversal attacks

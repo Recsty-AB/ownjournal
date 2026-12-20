@@ -16,6 +16,7 @@
  */
 
 import type { GoogleDriveCredentials, DropboxCredentials, ICloudCredentials, NextcloudCredentials } from '@/utils/cloudCredentialStorage';
+import { assertDropboxOwner } from './dropboxAccount';
 import { scopedKey } from '@/utils/userScope';
 
 // Plain text storage keys
@@ -57,6 +58,7 @@ export class SimpleModeCredentialStorage {
    * ⚠️ WARNING: Stored without encryption
    */
   static saveDropboxCredentials(credentials: DropboxCredentials): void {
+    assertDropboxOwner(credentials.accountId);
     try {
       localStorage.setItem(scopedKey(DROPBOX_SIMPLE_KEY), JSON.stringify(credentials));
     } catch (error) {

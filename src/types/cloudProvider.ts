@@ -10,6 +10,8 @@ export interface CloudFile {
 export interface CloudProvider {
   name: string;
   isConnected: boolean;
+  readonly accountId?: string;
+  assertCurrentAccount?(): void;
   
   /**
    * Upload a file to cloud storage

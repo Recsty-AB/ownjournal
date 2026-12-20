@@ -1,5 +1,6 @@
 // Encrypted local storage for all cloud provider credentials
 import { encryptData, decryptData, arrayBufferToBase64, base64ToArrayBuffer } from './encryption';
+import { assertDropboxOwner, dropboxSession } from './dropboxAccount';
 import { scopedKey } from './userScope';
 
 interface NextcloudCredentials {
@@ -17,6 +18,7 @@ interface GoogleDriveCredentials {
 }
 
 interface DropboxCredentials {
+  accountId?: string; // Missing on installations predating account verification
   provider: 'dropbox';
   accessToken: string;
   refreshToken: string;
@@ -44,6 +46,7 @@ export class CloudCredentialStorage {
     credentials: T,
     masterKey: CryptoKey
   ): Promise<void> {
+    const session = credentials.provider === 'dropbox' ? dropboxSession() : null;
     const plaintext = JSON.stringify(credentials);
     const { encrypted, iv } = await encryptData(plaintext, masterKey);
     
@@ -52,6 +55,10 @@ export class CloudCredentialStorage {
       iv: arrayBufferToBase64(iv),
     };
     
+    if (credentials.provider === 'dropbox') {
+      session.check();
+      assertDropboxOwner(credentials.accountId);
+    }
     const key = this.getStorageKey(credentials.provider);
     localStorage.setItem(key, JSON.stringify(encryptedData));
   }
