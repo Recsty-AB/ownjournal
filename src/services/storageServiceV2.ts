@@ -2746,8 +2746,11 @@ class StorageServiceV2 {
       if (this.syncDisabled || primary !== cloudStorageService.getPrimaryProvider()) return false;
       try {
         await cloudStorageWithRetry.deleteFromAll(file.path);
-      } catch {
-        // Stop on a persistent failure instead of holding the write queue.
+      } catch (error) {
+        // A conflict on one file doesn't require reconnecting the journal.
+        // Stop on connection, authentication or rate-limit failures.
+        if (isCloudError(error) && error.cloudErrorCode === CloudErrorCode.DELETE_FAILED &&
+            error.details.status === 409) continue;
         return false;
       }
     }

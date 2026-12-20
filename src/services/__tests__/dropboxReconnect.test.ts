@@ -101,6 +101,27 @@ it('does not retry a rejected refresh while holding the write queue', async () =
   expect(api).toHaveBeenCalledTimes(2);
 });
 
+it.each([429, 503])('retries account verification after HTTP %i during refresh', async status => {
+  const api = await connectedDropbox();
+  vi.setSystemTime(Date.now() + 3600_000);
+  let checks = 0;
+  api.mockImplementation(async (url: string) => {
+    if (url.endsWith('/oauth2/token')) {
+      return Response.json({ access_token: crypto.randomUUID(), expires_in: 3600 });
+    }
+    if (url.endsWith('/get_current_account')) {
+      if (++checks === 1) return new Response(null, { status });
+      return Response.json({ account_id: cloud.getPrimaryProvider().accountId });
+    }
+    return new Response();
+  });
+  const deletion = storage.quickSyncDelete('example').catch(error => error);
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(await deletion).toBeUndefined();
+  expect(checks).toBe(2);
+  expect(api.mock.calls.map(([url]) => url).filter(url => url.endsWith('/delete_v2'))).toHaveLength(1);
+});
+
 it('stops immediately when the journal changes', async () => {
   const api = await connectedDropbox();
   localStorage.setItem(scopedKey('dropboxGeneration'), crypto.randomUUID());
@@ -229,6 +250,28 @@ it('does not send cleanup from an earlier listing to a replacement provider', as
   await storage.performQuickSync();
   expect(remove).not.toHaveBeenCalled();
 });
+
+it.each(['performQuickSync', 'performFullSync'] as const)(
+  '%s skips a file conflict and cleans up the remaining files without a sync error', async sync => {
+    const api = await connectedDropbox();
+    vi.useRealTimers();
+    const provider = cloud.getPrimaryProvider();
+    const { primary, list, download, remove } = mockSync();
+    primary.mockReturnValue(provider);
+    remove.mockRestore();
+    list.mockImplementation(async directory => directory === 'entries'
+      ? [file('entry-locked.json'), file('entry-next.json')] : []);
+    download.mockImplementation(async path => path.endsWith('state-snapshot.json')
+      ? JSON.stringify({ version: 1, deletedEntryIds: ['locked', 'next'] }) : null);
+    api.mockResolvedValueOnce(Response.json({ error_summary: 'path_write/no_write_permission/' }, { status: 409 }))
+      .mockResolvedValueOnce(new Response());
+
+    await storage[sync]();
+    expect(api.mock.calls.map(([, request]) => JSON.parse(request.body).path))
+      .toEqual(['/entries/entry-locked.json', '/entries/entry-next.json']);
+    expect(storage.getSyncStatus().status).toBe('success');
+  },
+);
 
 it('restores a bound token and starts syncing on the online event after an offline launch', async () => {
   localStorage.setItem(scopedKey('dropboxOwner'), 'dbid:a');

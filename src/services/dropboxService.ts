@@ -5,6 +5,7 @@ import { checkDropboxJournal } from './dropboxJournal';
 import { assertDropboxOwner, dropboxSession, invalidateDropboxSession, revokeDropboxToken, verifyDropboxAccount } from '@/utils/dropboxAccount';
 import { isE2EEnabled } from '@/utils/encryptionModeStorage';
 import { retryWithBackoff, sanitizeFileName, getApiErrorDetails } from '@/utils/cloudRetry';
+import { CloudErrorCode, createCloudError } from '@/utils/cloudErrorCodes';
 import { RequestThrottler } from '@/utils/requestThrottler';
 import type { CloudProvider, CloudFile } from '@/types/cloudProvider';
 import { oauthConfig, isDropboxConfigured } from '@/config/oauth';
@@ -715,7 +716,10 @@ export class DropboxService implements CloudProvider {
         const detail = await response.text();
         // A retry can find the file already gone after a lost response.
         if (/\bpath(?:_lookup)?\/not_found\b/.test(detail)) return;
-        if (detail.includes('too_many_write_operations')) status = 429;
+        if (!detail.includes('too_many_write_operations')) {
+          throw createCloudError(CloudErrorCode.DELETE_FAILED, { provider: this.name, status });
+        }
+        status = 429;
       }
       throw Object.assign(new Error(`Dropbox delete failed (${response.status})`), { status });
     }));
