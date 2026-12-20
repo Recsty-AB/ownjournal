@@ -2,7 +2,6 @@ import { useState, useEffect, useRef } from "react";
 import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogCancel } from '@/components/ui/alert-dialog';
 import { DropboxAccountChange } from '@/services/dropboxJournal';
 import { dropboxSession } from '@/utils/dropboxAccount';
-import { getPlatformInfo } from '@/utils/platformDetection';
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -18,6 +17,7 @@ import { storageServiceV2 } from "@/services/storageServiceV2";
 import { cloudStorageService } from "@/services/cloudStorageService";
 import { 
   dropboxAuthorizationParams,
+  supportsNativeOAuth,
   generateCodeVerifier, 
   generateCodeChallenge, 
   generateOAuthState,
@@ -759,12 +759,12 @@ export const DropboxSync = ({ onConfigChange, masterKey, onRequirePassword, isPr
       console.log('✅ Simple mode - proceeding without encryption');
     }
 
-    // SECURITY: Rate limit OAuth attempts
-    if (!getPlatformInfo().isWeb) {
+    if (supportsNativeOAuth()) {
       await handleNativeOAuth(clientId);
       return;
     }
 
+    // AuthService handles rate limiting for native flows.
     if (!checkOAuthRateLimit('dropbox')) {
       toast({
         title: t('storage.tooManyAttempts'),
